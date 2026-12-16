@@ -77,7 +77,7 @@ struct PopoverView: View {
                 .padding(36)
             }
         }
-        .frame(width: 436)
+        .frame(width: 444)
         .background(Color.clear)
         .onChange(of: store.selectedProvider) { _, _ in
             searchText = ""
@@ -156,6 +156,12 @@ struct PopoverView: View {
             .keyboardShortcut(",", modifiers: .command)
 
             Menu {
+                if (currentProvider?.healthyCount ?? 0) >= 2 {
+                    Button("Switch to Best Account") {
+                        Task { await store.useBest(store.selectedProvider.rawValue) }
+                    }
+                    Divider()
+                }
                 Button("Import Current Logins") { Task { await store.importCurrentLogins() } }
                 Button("Run Keep-Alive Now") { Task { await store.runKeepAlive(silent: false) } }
                 if let exp = store.status?.expiredProfiles, !exp.isEmpty {
@@ -249,39 +255,15 @@ struct PopoverView: View {
         let desk = currentDesktop
 
         VStack(spacing: 8) {
-            // Toolbar: Search + Use Best
-            if shouldShowSearch || (ps?.healthyCount ?? 0) >= 2 {
-                HStack(spacing: 8) {
-                    if shouldShowSearch {
-                        SearchBox(text: $searchText, placeholder: "Filter \(store.selectedProvider.title) accounts…", focused: $searchFocused)
-                    } else if let desk, desk.installed {
-                        HStack(spacing: 5) {
-                            Circle().fill(desk.running ? Color.green : Color.secondary.opacity(0.4)).frame(width: 6, height: 6)
-                            Text("\(store.selectedProvider.desktopName) \(desk.running ? "running" : "closed")")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    if (ps?.healthyCount ?? 0) >= 2 {
-                        Button {
-                            Task { await store.useBest(store.selectedProvider.rawValue) }
-                        } label: {
-                            Label("Use Best", systemImage: "sparkles")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(store.busyRef != nil)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .help("Switch to the account with the most headroom (⌘↩)")
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 2)
+            // Search bar (shown for 5+ accounts or when toggled with ⌘F)
+            if shouldShowSearch {
+                SearchBox(text: $searchText, placeholder: "Filter \(store.selectedProvider.title) accounts…", focused: $searchFocused)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 2)
             }
 
             // Live state banners (honest, actionable)
-            if let ps {
+            if let ps, hasLiveBanner(ps) {
                 liveBanners(ps)
                     .padding(.horizontal, 14)
             }
@@ -330,6 +312,15 @@ struct PopoverView: View {
             }
         }
         .animation(nil, value: store.selectedProvider)
+    }
+
+    private func hasLiveBanner(_ ps: ProviderStatus) -> Bool {
+        if ps.pendingReload == true { return true }
+        switch ps.liveState {
+        case "unsaved", "env", "unidentified", "error": return true
+        case "signed_out": return !ps.profiles.isEmpty
+        default: return false
+        }
     }
 
     @ViewBuilder
@@ -454,8 +445,7 @@ struct PopoverView: View {
                     Button {
                         store.startClaudeDesktopSignin()
                     } label: {
-                        Image(systemName: "macwindow.badge.plus")
-                            .font(.system(size: 11.5))
+                        Label("Desktop", systemImage: "macwindow.badge.plus")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

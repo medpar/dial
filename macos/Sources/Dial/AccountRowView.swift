@@ -8,14 +8,41 @@ struct AccountRowView: View {
     var desktopInstalled: Bool
     var compact: Bool
     var isSelected: Bool
+    var previewHovered: Bool = false
     var onInspect: () -> Void
+
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var accent: Color { Theme.accent(provider) }
     private var busy: Bool { store.busyRef == "\(provider):\(profile.id)" }
+    private var isHovered: Bool { hovered || previewHovered }
 
     private enum IconTone {
         case neutral
         case tinted(Color)
+        case destructive
+
+        func colors(hovered: Bool) -> (fg: Color, bg: Color) {
+            switch self {
+            case .neutral:
+                return (
+                    Color.primary.opacity(hovered ? 0.96 : 0.72),
+                    Color.primary.opacity(hovered ? 0.13 : 0.055)
+                )
+            case .tinted(let c):
+                return (
+                    c,
+                    c.opacity(hovered ? 0.26 : 0.14)
+                )
+            case .destructive:
+                let red = Color(nsColor: .systemRed)
+                return (
+                    hovered ? red : Color.primary.opacity(0.66),
+                    hovered ? red.opacity(0.16) : Color.primary.opacity(0.055)
+                )
+            }
+        }
     }
 
     var body: some View {
@@ -23,6 +50,7 @@ struct AccountRowView: View {
             if compact { compactBody } else { comfortableBody }
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onHover { hovered = $0 }
         .contextMenu { contextMenuItems }
         .opacity(profile.isPaused && !profile.active ? 0.68 : 1.0)
     }
@@ -259,133 +287,142 @@ struct AccountRowView: View {
 
     @ViewBuilder
     private func actionButtons(compact isCompact: Bool) -> some View {
-        let size: CGFloat = isCompact ? 22 : 24
+        let size: CGFloat = isCompact ? 23 : 26
+        let gap: CGFloat = isCompact ? 3 : 4
         if busy {
             ProgressView()
                 .controlSize(isCompact ? .mini : .small)
                 .frame(width: size, height: size)
         } else if profile.isExpired {
-            HStack(spacing: 3) {
-                iconButton("arrow.clockwise", tone: .tinted(.orange), size: size, help: "Sign in again") {
+            HStack(spacing: gap) {
+                IconTileButton(symbol: "arrow.clockwise", tone: .tinted(.orange), size: size, weight: .semibold, help: "Sign in again") {
                     store.startRenewAccount(provider, profile)
                 }
-                iconButton("trash", tone: .neutral, size: size, help: "Remove account") {
+                IconTileButton(symbol: "trash", tone: .destructive, size: size, help: "Remove account") {
                     Task { await store.removeAccount(provider, profile) }
                 }
-                moreMenuButton(size: size)
+                MoreMenuTile(size: size) { contextMenuItems }
             }
         } else {
-            HStack(spacing: 3) {
+            HStack(spacing: gap) {
                 if !profile.active {
-                    iconButton("arrow.left.arrow.right", tone: .tinted(accent), size: size, help: "Switch to \(profile.label)") {
+                    IconTileButton(symbol: "checkmark", tone: .tinted(accent), size: size, weight: .bold, help: "Switch to \(profile.label)") {
                         Task { await store.use(provider, profile) }
                     }
                 }
                 if desktopInstalled {
                     if provider == "claude" && profile.desktop == nil {
-                        iconButton("person.badge.plus", tone: .neutral, size: size, help: "Sign in to Claude Desktop") {
+                        IconTileButton(symbol: "person.badge.key", tone: .neutral, size: size, help: "Sign in to Claude Desktop") {
                             store.startClaudeDesktopSignin(forProfile: profile)
                         }
                     } else if provider == "claude" || provider == "codex" || profile.active {
                         let running = profile.desktopRunning == true
-                        iconButton(
-                            running ? "macwindow" : "macwindow.badge.plus",
+                        IconTileButton(
+                            symbol: running ? "macwindow" : "arrow.up.forward.app",
                             tone: running ? .tinted(accent) : .neutral,
                             size: size,
-                            help: running ? "Focus window" : "Open window"
+                            help: running ? "Focus \(Theme.kind(provider).desktopName) window" : "Open \(Theme.kind(provider).desktopName) window"
                         ) {
                             Task { await store.focusOrOpen(provider, profile) }
                         }
                     }
                 }
                 if !isCompact && provider != "antigravity" {
-                    iconButton("terminal", tone: .neutral, size: size, help: "Open isolated terminal") {
+                    IconTileButton(symbol: "apple.terminal", tone: .neutral, size: size, help: "Open isolated terminal") {
                         store.openTerminalSession(provider, profile)
                     }
                 }
-                moreMenuButton(size: size)
+                MoreMenuTile(size: size) { contextMenuItems }
             }
         }
-    }
-
-    private func iconButton(
-        _ symbol: String,
-        tone: IconTone,
-        size: CGFloat,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        let fg: Color
-        let bg: Color
-        switch tone {
-        case .neutral:
-            fg = Color.primary.opacity(0.68)
-            bg = Color.primary.opacity(0.055)
-        case .tinted(let c):
-            fg = c
-            bg = c.opacity(0.14)
-        }
-        return Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size >= 24 ? 11.5 : 10.5, weight: .medium))
-                .foregroundStyle(fg)
-                .frame(width: size, height: size)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(bg)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     private var compactActionWidth: CGFloat {
         // Reserve room for up to 3 compact icon tiles (e.g. Switch/Desktop/More or Renew/Trash/More)
         // so usage pills stay vertically aligned across every row.
-        3 * 22 + 2 * 3
+        3 * 23 + 2 * 3
     }
 
-    private func moreMenuButton(size: CGFloat) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.055))
-            Menu {
-                contextMenuItems
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: size >= 24 ? 11 : 10, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.68))
+    private struct IconTileButton: View {
+        var symbol: String
+        var tone: IconTone
+        var size: CGFloat
+        var weight: Font.Weight = .medium
+        var help: String
+        var action: () -> Void
+
+        @State private var hovered = false
+
+        var body: some View {
+            let style = tone.colors(hovered: hovered)
+            let radius: CGFloat = size >= 25 ? 6.5 : 6
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: size >= 25 ? 12.5 : 11, weight: weight))
+                    .foregroundStyle(style.fg)
                     .frame(width: size, height: size)
-                    .contentShape(Rectangle())
+                    .background(
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(style.bg)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: size, height: size)
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .help(help)
         }
-        .frame(width: size, height: size)
-        .help("More actions")
     }
 
-    private var cardBackground: some View {
-        let fill: Color
-        let stroke: Color
-        if profile.active {
-            fill = accent.opacity(0.09)
-            stroke = accent.opacity(0.42)
-        } else if isSelected {
-            fill = Color.primary.opacity(0.06)
-            stroke = Color.primary.opacity(0.16)
-        } else {
-            fill = Color(nsColor: .controlBackgroundColor).opacity(0.45)
-            stroke = Color.primary.opacity(0.07)
+    private struct MoreMenuTile<MenuContent: View>: View {
+        var size: CGFloat
+        @ViewBuilder var content: () -> MenuContent
+
+        @State private var hovered = false
+
+        var body: some View {
+            let style = IconTone.neutral.colors(hovered: hovered)
+            let radius: CGFloat = size >= 25 ? 6.5 : 6
+            ZStack {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(style.bg)
+                Menu {
+                    content()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: size >= 25 ? 11.5 : 10, weight: .semibold))
+                        .foregroundStyle(style.fg)
+                        .frame(width: size, height: size)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: size, height: size)
+            }
+            .frame(width: size, height: size)
+            .onHover { hovered = $0 }
+            .help("More actions")
         }
-        return RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(fill)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(stroke, lineWidth: profile.active ? 1.1 : 0.75)
-            )
+    }
+
+    @ViewBuilder
+    private var cardBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        if profile.active {
+            shape
+                .fill(accent.opacity(isHovered ? 0.13 : 0.09))
+                .overlay(shape.strokeBorder(accent.opacity(isHovered ? 0.56 : 0.42), lineWidth: 1.1))
+        } else if isSelected {
+            shape
+                .fill(Color.primary.opacity(isHovered ? 0.085 : 0.06))
+                .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.22 : 0.16), lineWidth: 0.75))
+        } else {
+            shape
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                .overlay(
+                    shape.fill(isHovered ? Color.white.opacity(colorScheme == .dark ? 0.055 : 0.42) : Color.clear)
+                )
+                .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.14 : 0.07), lineWidth: 0.75))
+        }
     }
 
     @ViewBuilder
