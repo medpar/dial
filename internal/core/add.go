@@ -101,7 +101,11 @@ func isolatedLogin(ctx context.Context, p vault.Provider, opt LoginOptions) (dir
 		cleanup()
 		return "", nil, err
 	}
-	opt.Emitter.Status(fmt.Sprintf("Opening %s sign-in in your browser…", p.DisplayName()))
+	if opt.NoBrowser {
+		opt.Emitter.Status(fmt.Sprintf("Open the %s sign-in link in your browser, then paste the code below…", p.DisplayName()))
+	} else {
+		opt.Emitter.Status(fmt.Sprintf("Opening %s sign-in in your browser…", p.DisplayName()))
+	}
 	err = stream.Run(ctx, stream.RunOptions{
 		Path:        path,
 		Args:        args,

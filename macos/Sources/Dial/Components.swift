@@ -77,18 +77,18 @@ struct StatusPill: View {
     var filled: Bool = false
 
     var body: some View {
-        HStack(spacing: 3.5) {
+        HStack(spacing: 3) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .semibold))
             }
             Text(text)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .lineLimit(1)
         }
         .foregroundStyle(filled ? Color.white : tint)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .background(
             Capsule()
                 .fill(filled ? tint : tint.opacity(0.13))

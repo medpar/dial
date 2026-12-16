@@ -34,6 +34,9 @@ final class StreamTaskState: ObservableObject, Identifiable {
     @Published var statusText: String
     @Published var url: String?
     @Published var code: String?
+    @Published var promptLabel: String?
+    @Published var isSecretPrompt = false
+    @Published var submittedFeedback: String?
     @Published var logs: [String] = []
     @Published var running = true
     @Published var succeeded = false
@@ -55,10 +58,14 @@ final class StreamTaskState: ObservableObject, Identifiable {
     }
 
     func sendCode(_ value: String) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        handle?.sendLine(trimmed)
-        logs.append("› submitted authorization code")
+        let payload = isSecretPrompt
+            ? value.trimmingCharacters(in: .newlines)
+            : value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payload.isEmpty else { return }
+        handle?.sendLine(payload)
+        logs.append(isSecretPrompt ? "› submitted password" : "› submitted response")
+        submittedFeedback = "Sent — waiting for confirmation…"
+        isSecretPrompt = false
     }
 }
 
@@ -511,22 +518,37 @@ final class Store: ObservableObject {
         openManager: Bool = true,
         after: (() -> Void)? = nil
     ) {
+        let task = StreamTaskState(title: title, subtitle: subtitle, provider: provider, allowCodeInput: allowCodeInput)
+        task.onComplete = after
         if openManager {
             closePopover?()
             openManagerWindow?(provider.map { .provider($0) })
+            // Wait a beat so a newly created manager window (or a dismissing
+            // AddAccountSheet) finishes becoming key before attaching the sheet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self, weak task] in
+                guard let self, let task else { return }
+                self.activeTask = task
+            }
+        } else {
+            activeTask = task
         }
-        let task = StreamTaskState(title: title, subtitle: subtitle, provider: provider, allowCodeInput: allowCodeInput)
-        task.onComplete = after
-        activeTask = task
         task.handle = DialClient.startStream(args) { [weak task] ev in
             guard let task else { return }
             switch ev.event {
             case "status":
-                if let m = ev.message, !m.isEmpty { task.statusText = m }
+                if let m = ev.message, !m.isEmpty {
+                    task.statusText = m
+                    task.submittedFeedback = nil
+                }
             case "url":
                 if let u = ev.url, !u.isEmpty { task.url = u }
             case "code":
                 if let c = ev.code, !c.isEmpty { task.code = c }
+            case "prompt":
+                task.allowCodeInput = true
+                if let t = ev.text, !t.isEmpty { task.promptLabel = t }
+                task.isSecretPrompt = ev.secret == true
+                task.submittedFeedback = nil
             case "log":
                 if let t = ev.text, !t.isEmpty {
                     task.logs.append(t)
@@ -534,6 +556,7 @@ final class Store: ObservableObject {
                 }
             case "done":
                 task.running = false
+                task.submittedFeedback = nil
                 task.succeeded = ev.ok == true
                 if task.succeeded {
                     task.statusText = ev.message ?? "Done"
@@ -548,6 +571,7 @@ final class Store: ObservableObject {
             guard let task else { return }
             if task.running {
                 task.running = false
+                task.submittedFeedback = nil
                 if cancelled {
                     task.errorText = "Cancelled"
                     task.statusText = "Cancelled"
@@ -568,16 +592,17 @@ final class Store: ObservableObject {
         }
     }
 
-    func startAddAccount(_ kind: ProviderKind, label: String = "", device: Bool = false) {
+    func startAddAccount(_ kind: ProviderKind, label: String = "", device: Bool = false, noBrowser: Bool = false) {
         var args = ["add", kind.rawValue]
         if !label.isEmpty { args += ["--label", label] }
         if device { args.append("--device") }
+        if noBrowser { args.append("--no-browser") }
         launchStream(
             title: "Add \(kind.title) Account",
-            subtitle: "Your current login stays untouched. Complete sign-in in your browser.",
+            subtitle: "Your current login stays untouched. Complete sign-in in your browser or paste the redirect link / code below.",
             provider: kind,
             args: args,
-            allowCodeInput: kind == .antigravity || kind == .claude
+            allowCodeInput: true
         )
     }
 
@@ -585,10 +610,10 @@ final class Store: ObservableObject {
         let kind = Theme.kind(provider)
         launchStream(
             title: "Renew \(p.label)",
-            subtitle: "Sign back in as \(p.email ?? p.label) in your browser.",
+            subtitle: "Sign back in as \(p.email ?? p.label) in your browser or paste the redirect link / code below.",
             provider: kind,
             args: ["login", "\(provider):\(p.id)"],
-            allowCodeInput: kind == .antigravity || kind == .claude
+            allowCodeInput: true
         )
     }
 
@@ -609,7 +634,8 @@ final class Store: ObservableObject {
         launchStream(
             title: "Set up \(displayName) on \(remoteName)",
             subtitle: "Mints a separate login for this VPS so its tokens never collide with your Mac.",
-            args: args
+            args: args,
+            allowCodeInput: true
         ) { [weak self] in
             Task { @MainActor in await self?.refreshRemotes() }
         }
@@ -619,7 +645,8 @@ final class Store: ObservableObject {
         launchStream(
             title: "Set up missing accounts on \(remoteName)",
             subtitle: "Each missing or expired account gets its own independent browser sign-in.",
-            args: ["remote", "seed", remoteName, "--all"]
+            args: ["remote", "seed", remoteName, "--all"],
+            allowCodeInput: true
         ) { [weak self] in
             Task { @MainActor in await self?.refreshRemotes() }
         }

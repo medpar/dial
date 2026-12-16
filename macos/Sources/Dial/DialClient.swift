@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Runs the bundled `dial` CLI. All account/vault/remote logic lives in Go so
@@ -80,10 +81,14 @@ enum DialClient {
         init(process: Process, stdinPipe: Pipe) {
             self.process = process
             self.stdinPipe = stdinPipe
+            _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         }
 
         func sendLine(_ text: String) {
-            guard let data = (text + "\n").data(using: .utf8) else { return }
+            lock.lock()
+            let active = !cancelled && process.isRunning
+            lock.unlock()
+            guard active, let data = (text + "\n").data(using: .utf8) else { return }
             try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
         }
 

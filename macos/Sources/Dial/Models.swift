@@ -299,11 +299,12 @@ struct ReloadResult: Decodable {
 }
 
 struct StreamEvent: Decodable {
-    var event: String // status | url | code | log | done
+    var event: String // status | url | code | prompt | log | done
     var message: String?
     var url: String?
     var code: String?
     var text: String?
+    var secret: Bool?
     var ok: Bool?
     var error: String?
 }

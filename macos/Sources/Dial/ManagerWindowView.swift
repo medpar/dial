@@ -115,9 +115,9 @@ struct ManagerWindowView: View {
             .interactiveDismissDisabled(task.running)
         }
         .sheet(item: $showAddSheetFor) { kind in
-            AddAccountSheet(kind: kind, claudeDesktopInstalled: store.status?.desktop.claude.installed ?? false) { label, device in
+            AddAccountSheet(kind: kind, claudeDesktopInstalled: store.status?.desktop.claude.installed ?? false) { label, device, noBrowser in
                 showAddSheetFor = nil
-                store.startAddAccount(kind, label: label, device: device)
+                store.startAddAccount(kind, label: label, device: device, noBrowser: noBrowser)
             } onClaudeDesktop: {
                 showAddSheetFor = nil
                 store.startClaudeDesktopSignin()
@@ -132,12 +132,13 @@ struct ManagerWindowView: View {
 struct AddAccountSheet: View {
     var kind: ProviderKind
     var claudeDesktopInstalled: Bool
-    var onStart: (String, Bool) -> Void
+    var onStart: (String, Bool, Bool) -> Void
     var onClaudeDesktop: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var label = ""
     @State private var useDeviceAuth = false
+    @State private var noBrowser = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -159,10 +160,13 @@ struct AddAccountSheet: View {
                 if kind == .codex {
                     Toggle("Use device code flow (for picking another browser)", isOn: $useDeviceAuth)
                 }
+                if kind == .antigravity {
+                    Toggle("Paste code manually (--no-browser)", isOn: $noBrowser)
+                }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(height: kind == .codex ? 102 : 64)
+            .frame(height: (kind == .codex || kind == .antigravity) ? 102 : 64)
 
             if kind == .claude && claudeDesktopInstalled {
                 HStack {
@@ -185,8 +189,8 @@ struct AddAccountSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
-                Button("Continue in Browser") {
-                    onStart(label.trimmingCharacters(in: .whitespaces), useDeviceAuth)
+                Button(noBrowser ? "Continue & Paste Code" : "Continue in Browser") {
+                    onStart(label.trimmingCharacters(in: .whitespaces), useDeviceAuth, noBrowser)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(kind.accent)

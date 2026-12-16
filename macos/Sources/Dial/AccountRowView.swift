@@ -10,18 +10,19 @@ struct AccountRowView: View {
     var isSelected: Bool
     var onInspect: () -> Void
 
-    @State private var hover = false
-
     private var accent: Color { Theme.accent(provider) }
     private var busy: Bool { store.busyRef == "\(provider):\(profile.id)" }
-    private var showActions: Bool { hover || isSelected }
+
+    private enum IconTone {
+        case neutral
+        case tinted(Color)
+    }
 
     var body: some View {
         Group {
             if compact { compactBody } else { comfortableBody }
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onHover { hover = $0 }
         .contextMenu { contextMenuItems }
         .opacity(profile.isPaused && !profile.active ? 0.68 : 1.0)
     }
@@ -29,75 +30,58 @@ struct AccountRowView: View {
     // MARK: Comfortable Card (Default)
 
     private var comfortableBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .center, spacing: 9) {
                 indicator
-                    .padding(.top, 2)
 
-                VStack(alignment: .leading, spacing: 2.5) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         if let dot = Theme.customDot(profile.color) {
-                            Circle().fill(dot).frame(width: 7, height: 7)
+                            Circle().fill(dot).frame(width: 6.5, height: 6.5)
                         }
                         Text(profile.label)
-                            .font(.system(size: 13.5, weight: profile.active ? .semibold : .medium))
+                            .font(.system(size: 13, weight: profile.active ? .semibold : .medium))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.tail)
                         if profile.isPinned {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(.tertiary)
+                        }
+                        if profile.active {
+                            StatusPill(text: "Active", tint: accent, filled: true)
+                                .fixedSize()
+                        } else if profile.isExpired {
+                            StatusPill(text: "Expired", tint: .orange)
+                                .fixedSize()
                         }
                     }
 
-                    if !profile.subtitle.isEmpty {
-                        Text(profile.subtitle)
-                            .font(.system(size: 11.5))
+                    if !metaLine.isEmpty {
+                        Text(metaLine)
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-
-                    if let note = profile.note, !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
                 }
+                .layoutPriority(1)
+                .help(cardTooltip)
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
 
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    trailingPrimaryBadge
-                }
+                actionButtons(compact: false)
+                    .fixedSize()
             }
 
-            // Explicit status pills (never disappear on hover)
-            let pills = statusPills
-            if !pills.isEmpty {
-                HStack(spacing: 5) {
-                    ForEach(Array(pills.enumerated()), id: \.offset) { _, pill in pill }
-                }
-                .padding(.leading, 26)
-            }
-
-            // Usage meters or honest health note
-            usageSection
-                .padding(.leading, 26)
-
-            // Predictable, spacious native macOS buttons (no tiny jumping icons)
-            if showActions && !busy {
-                actionRow
-                    .padding(.leading, 26)
-                    .padding(.top, 1)
+            if !profile.isExpired {
+                usageSection
+                    .padding(.leading, 25)
             }
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(cardBackground)
         .onTapGesture {
             if profile.isExpired {
@@ -111,63 +95,46 @@ struct AccountRowView: View {
     // MARK: Compact Row (For Many Accounts)
 
     private var compactBody: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             indicator
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    if let dot = Theme.customDot(profile.color) {
-                        Circle().fill(dot).frame(width: 6, height: 6)
-                    }
-                    Text(profile.label)
-                        .font(.system(size: 12.5, weight: profile.active ? .semibold : .regular))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if profile.isPinned {
-                        Image(systemName: "pin.fill").font(.system(size: 8.5)).foregroundStyle(.tertiary)
-                    }
-                }
-                if let plan = profile.plan, !plan.isEmpty {
-                    Text(plan)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+            if let dot = Theme.customDot(profile.color) {
+                Circle().fill(dot).frame(width: 5.5, height: 5.5)
             }
+            Text(profile.label)
+                .font(.system(size: 12.5, weight: profile.active ? .semibold : .regular))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+                .help(cardTooltip)
+            if profile.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 8))
+                    .foregroundStyle(.tertiary)
+            }
+
             Spacer(minLength: 4)
 
-            if busy {
-                ProgressView().controlSize(.small)
-            } else if profile.isExpired {
-                Button("Sign In") { store.startRenewAccount(provider, profile) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(.orange)
-            } else if showActions && !profile.active {
-                Button("Switch") { Task { await store.use(provider, profile) } }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(accent)
-            } else {
-                HStack(spacing: 5) {
-                    if desktopInstalled && (profile.desktop == "main" || profile.desktop == "window") {
-                        Image(systemName: profile.desktop == "window" ? "macwindow.on.rectangle" : "macwindow")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(profile.desktopRunning == true ? accent : Color.secondary)
-                            .help(profile.desktopRunning == true ? "Window open" : "Main window account")
-                    }
-                    if profile.isPaused, let u = profile.cooldownUntil {
-                        StatusPill(text: "Paused \(Fmt.untilShort(u))", tint: .orange)
-                    } else if let ws = profile.usage?.windows, !ws.isEmpty {
-                        CompactUsagePills(provider: provider, windows: ws)
-                    }
-                    if profile.active {
-                        StatusPill(text: "Active", tint: accent, filled: true)
-                    }
-                }
+            if profile.isExpired {
+                let tag: String = {
+                    if let pa = profile.pruneAt, pa > Date() { return Fmt.untilShort(pa) }
+                    return "Expired"
+                }()
+                StatusPill(text: tag, tint: .orange)
+                    .fixedSize()
+            } else if profile.isPaused, let u = profile.cooldownUntil {
+                StatusPill(text: Fmt.untilShort(u), symbol: "pause.fill", tint: .orange)
+                    .fixedSize()
+            } else if let ws = profile.usage?.windows, !ws.isEmpty {
+                CompactUsagePills(provider: provider, windows: ws)
+                    .fixedSize()
             }
+
+            actionButtons(compact: true)
+                .frame(width: compactActionWidth, alignment: .trailing)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, 6)
         .background(cardBackground)
         .onTapGesture {
             if profile.isExpired {
@@ -178,92 +145,99 @@ struct AccountRowView: View {
         }
     }
 
+    // MARK: Metadata
+
+    /// Single calm line combining only non-redundant info (plan, email, short state).
+    /// Full org, note, and error text live in `cardTooltip` and the Manager inspector.
+    private var metaLine: String {
+        var parts: [String] = []
+        if let plan = profile.plan, !plan.isEmpty {
+            parts.append(plan)
+        }
+        if let email = profile.email, !email.isEmpty,
+           email.caseInsensitiveCompare(profile.label) != .orderedSame {
+            parts.append(email)
+        }
+        if let status = shortStatus {
+            parts.append(status)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var shortStatus: String? {
+        if profile.isExpired {
+            if let pa = profile.pruneAt {
+                return pa > Date() ? "Removes in \(Fmt.untilShort(pa))" : "Removing soon"
+            }
+            return "Sign in again"
+        }
+        if profile.isPaused, let until = profile.cooldownUntil {
+            return "Paused \(Fmt.untilShort(until))"
+        }
+        if profile.authState == "error" {
+            let err = (profile.authError ?? "").lowercased()
+            return err.contains("rate limit") ? "Rate limited" : "Offline"
+        }
+        if desktopInstalled {
+            switch profile.desktop {
+            case "main":
+                if provider == "claude" { return "Main window" }
+                return profile.desktopRunning == true ? "App open" : nil
+            case "window":
+                return "Window open"
+            case "saved":
+                return "App ready"
+            default:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private var cardTooltip: String {
+        var lines: [String] = []
+        if let e = profile.email, !e.isEmpty { lines.append(e) }
+        if let o = profile.org, !o.isEmpty, !o.lowercased().contains("organization") { lines.append(o) }
+        if let pl = profile.plan, !pl.isEmpty { lines.append("Plan: \(pl)") }
+        if let n = profile.note, !n.isEmpty { lines.append(n) }
+        if let err = profile.authError, !err.isEmpty { lines.append(err) }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: Subviews
 
     private var indicator: some View {
         ZStack {
             if profile.active {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 16))
+                    .font(.system(size: compact ? 14.5 : 16))
                     .foregroundStyle(accent)
             } else if profile.isExpired {
                 Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 16))
+                    .font(.system(size: compact ? 14.5 : 16))
                     .foregroundStyle(.orange)
             } else if profile.isPaused {
                 Image(systemName: "pause.circle.fill")
-                    .font(.system(size: 16))
+                    .font(.system(size: compact ? 14.5 : 16))
                     .foregroundStyle(.secondary)
             } else {
                 Circle()
                     .strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1.5)
-                    .frame(width: 15, height: 15)
+                    .frame(width: compact ? 13.5 : 15, height: compact ? 13.5 : 15)
             }
         }
         .frame(width: 16, height: 16)
     }
 
     @ViewBuilder
-    private var trailingPrimaryBadge: some View {
-        if profile.active {
-            StatusPill(text: "Active", symbol: "checkmark", tint: accent, filled: true)
-        } else if profile.isExpired {
-            if let pa = profile.pruneAt {
-                StatusPill(text: "Removes in \(Fmt.untilShort(pa))", symbol: "clock", tint: .red)
-            } else {
-                StatusPill(text: "Expired", symbol: "exclamationmark.triangle.fill", tint: .orange)
-            }
-        } else if profile.isPaused, let until = profile.cooldownUntil {
-            StatusPill(text: "Paused \(Fmt.untilShort(until))", symbol: "pause.fill", tint: .orange)
-        } else if let peak = profile.maxUsed {
-            let rem = max(0, 100 - Int(peak.rounded()))
-            Text("\(rem)% left")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(peak >= 90 ? .red : (peak >= 75 ? .orange : .secondary))
-        }
-    }
-
-    private var statusPills: [StatusPill] {
-        var out: [StatusPill] = []
-        if profile.active {
-            out.append(StatusPill(text: "CLI", symbol: "terminal", tint: accent))
-        }
-        if desktopInstalled {
-            switch profile.desktop {
-            case "main":
-                out.append(StatusPill(
-                    text: provider == "claude" ? "Main window" : "Desktop app",
-                    symbol: "macwindow",
-                    tint: profile.desktopRunning == true ? .green : .secondary
-                ))
-            case "window":
-                out.append(StatusPill(text: "Window open", symbol: "macwindow.on.rectangle", tint: .green))
-            case "saved":
-                out.append(StatusPill(text: "Desktop saved", symbol: "macwindow", tint: .secondary))
-            default:
-                break
-            }
-        }
-        if profile.authState == "error", let err = profile.authError, !err.isEmpty {
-            out.append(StatusPill(text: err.lowercased().contains("rate limit") ? "Rate limited" : "Check failed", symbol: "wifi.exclamationmark", tint: .orange))
-        }
-        return out
-    }
-
-    @ViewBuilder
     private var usageSection: some View {
-        if profile.isExpired {
-            Text(profile.authError ?? "Session expired — sign in again to keep using this account.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        } else if let u = profile.usage {
+        if let u = profile.usage {
             VStack(alignment: .leading, spacing: 4) {
                 if u.windows.isEmpty, let err = u.error, !err.isEmpty {
                     Text(err)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 } else {
                     ForEach(u.windows) { w in
                         UsageMeterRow(provider: provider, window: w)
@@ -272,77 +246,136 @@ struct AccountRowView: View {
                 if let extras = u.extra, !extras.isEmpty {
                     Text(extras.map { "\($0.label): \($0.value)" }.joined(separator: " · "))
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
             }
         } else {
-            Text("Usage will refresh shortly…")
-                .font(.system(size: 11))
+            Text("Refreshing usage…")
+                .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
         }
     }
 
-    private var actionRow: some View {
-        HStack(spacing: 6) {
-            if profile.isExpired {
-                Button("Sign In Again") { store.startRenewAccount(provider, profile) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(.orange)
-                Button("Remove", role: .destructive) { Task { await store.removeAccount(provider, profile) } }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            } else {
+    @ViewBuilder
+    private func actionButtons(compact isCompact: Bool) -> some View {
+        let size: CGFloat = isCompact ? 22 : 24
+        if busy {
+            ProgressView()
+                .controlSize(isCompact ? .mini : .small)
+                .frame(width: size, height: size)
+        } else if profile.isExpired {
+            HStack(spacing: 3) {
+                iconButton("arrow.clockwise", tone: .tinted(.orange), size: size, help: "Sign in again") {
+                    store.startRenewAccount(provider, profile)
+                }
+                iconButton("trash", tone: .neutral, size: size, help: "Remove account") {
+                    Task { await store.removeAccount(provider, profile) }
+                }
+                moreMenuButton(size: size)
+            }
+        } else {
+            HStack(spacing: 3) {
                 if !profile.active {
-                    Button("Switch") { Task { await store.use(provider, profile) } }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .tint(accent)
+                    iconButton("arrow.left.arrow.right", tone: .tinted(accent), size: size, help: "Switch to \(profile.label)") {
+                        Task { await store.use(provider, profile) }
+                    }
                 }
                 if desktopInstalled {
                     if provider == "claude" && profile.desktop == nil {
-                        Button("Sign In App") { store.startClaudeDesktopSignin(forProfile: profile) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                        iconButton("person.badge.plus", tone: .neutral, size: size, help: "Sign in to Claude Desktop") {
+                            store.startClaudeDesktopSignin(forProfile: profile)
+                        }
                     } else if provider == "claude" || provider == "codex" || profile.active {
                         let running = profile.desktopRunning == true
-                        Button(running ? "Focus" : "Open Window") {
+                        iconButton(
+                            running ? "macwindow" : "macwindow.badge.plus",
+                            tone: running ? .tinted(accent) : .neutral,
+                            size: size,
+                            help: running ? "Focus window" : "Open window"
+                        ) {
                             Task { await store.focusOrOpen(provider, profile) }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
                     }
                 }
-                if provider != "antigravity" {
-                    Button("Terminal") { store.openTerminalSession(provider, profile) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                if !isCompact && provider != "antigravity" {
+                    iconButton("terminal", tone: .neutral, size: size, help: "Open isolated terminal") {
+                        store.openTerminalSession(provider, profile)
+                    }
                 }
-                Spacer(minLength: 0)
-                Menu {
-                    contextMenuItems
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 24, height: 20)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("More actions")
+                moreMenuButton(size: size)
             }
         }
+    }
+
+    private func iconButton(
+        _ symbol: String,
+        tone: IconTone,
+        size: CGFloat,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let fg: Color
+        let bg: Color
+        switch tone {
+        case .neutral:
+            fg = Color.primary.opacity(0.68)
+            bg = Color.primary.opacity(0.055)
+        case .tinted(let c):
+            fg = c
+            bg = c.opacity(0.14)
+        }
+        return Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size >= 24 ? 11.5 : 10.5, weight: .medium))
+                .foregroundStyle(fg)
+                .frame(width: size, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(bg)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var compactActionWidth: CGFloat {
+        // Reserve room for up to 3 compact icon tiles (e.g. Switch/Desktop/More or Renew/Trash/More)
+        // so usage pills stay vertically aligned across every row.
+        3 * 22 + 2 * 3
+    }
+
+    private func moreMenuButton(size: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
+            Menu {
+                contextMenuItems
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: size >= 24 ? 11 : 10, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.68))
+                    .frame(width: size, height: size)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: size, height: size)
+        }
+        .frame(width: size, height: size)
+        .help("More actions")
     }
 
     private var cardBackground: some View {
         let fill: Color
         let stroke: Color
         if profile.active {
-            fill = accent.opacity(hover ? 0.14 : 0.09)
-            stroke = accent.opacity(0.45)
-        } else if isSelected || hover {
-            fill = Color.primary.opacity(0.055)
-            stroke = Color.primary.opacity(0.14)
+            fill = accent.opacity(0.09)
+            stroke = accent.opacity(0.42)
+        } else if isSelected {
+            fill = Color.primary.opacity(0.06)
+            stroke = Color.primary.opacity(0.16)
         } else {
             fill = Color(nsColor: .controlBackgroundColor).opacity(0.45)
             stroke = Color.primary.opacity(0.07)

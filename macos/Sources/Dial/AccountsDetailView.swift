@@ -150,7 +150,8 @@ struct AccountsDetailView: View {
                             }
                             Spacer(minLength: 4)
                             if p.isExpired {
-                                StatusPill(text: p.pruneAt.map { Fmt.untilShort($0) } ?? "Expired", tint: .orange)
+                                let tag = p.pruneAt.flatMap { $0 > Date() ? Fmt.untilShort($0) : nil } ?? "Expired"
+                                StatusPill(text: tag, tint: .orange)
                             } else if let peak = p.maxUsed {
                                 Text("\(Int(peak.rounded()))%")
                                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
@@ -197,9 +198,16 @@ struct AccountsDetailView: View {
                 Button {
                     Task { await store.load(refresh: true, force: true) }
                 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                Button(action: onRequestAdd) {
-                    Label("Add Account", systemImage: "plus")
+                if kind == .claude && desktop?.installed == true {
+                    Button {
+                        store.startClaudeDesktopSignin()
+                    } label: { Label("Desktop Sign-In", systemImage: "macwindow.badge.plus") }
+                    .help("Sign in to Claude Desktop")
                 }
+                Button(action: onRequestAdd) {
+                    Label("Add \(kind.title)", systemImage: "plus")
+                }
+                .labelStyle(.titleAndIcon)
                 .buttonStyle(.borderedProminent)
                 .tint(kind.accent)
             }
@@ -271,7 +279,7 @@ struct AccountInspectorView: View {
                 // Expired countdown banner
                 if profile.isExpired {
                     let msg: String = {
-                        if let pa = profile.pruneAt {
+                        if let pa = profile.pruneAt, pa > Date() {
                             return "This session expired. It will be automatically removed in \(Fmt.until(pa)) unless you sign in again."
                         }
                         return "This session expired. Sign in again to restore access."

@@ -77,7 +77,7 @@ struct PopoverView: View {
                 .padding(36)
             }
         }
-        .frame(width: 424)
+        .frame(width: 436)
         .background(Color.clear)
         .onChange(of: store.selectedProvider) { _, _ in
             searchText = ""
@@ -120,7 +120,7 @@ struct PopoverView: View {
             Spacer()
 
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { store.compactMode.toggle() }
+                store.compactMode.toggle()
             } label: {
                 Image(systemName: store.compactMode ? "rectangle.grid.1x2" : "list.bullet")
             }
@@ -196,7 +196,7 @@ struct PopoverView: View {
                 let isActive = store.selectedProvider == kind
 
                 Button {
-                    withAnimation(.snappy(duration: 0.16)) { store.selectedProvider = kind }
+                    store.selectedProvider = kind
                 } label: {
                     HStack(spacing: 5) {
                         Circle()
@@ -238,6 +238,7 @@ struct PopoverView: View {
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, 6)
+        .animation(nil, value: store.selectedProvider)
     }
 
     // MARK: Content
@@ -317,17 +318,18 @@ struct PopoverView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
 
-                if list.count <= (store.compactMode ? 9 : 3) {
+                if list.count <= (store.compactMode ? 9 : 4) {
                     rowStack
                 } else {
                     ScrollView {
                         rowStack
                     }
                     .scrollIndicators(.automatic)
-                    .frame(height: store.compactMode ? 400 : 420)
+                    .frame(height: store.compactMode ? 400 : 440)
                 }
             }
         }
+        .animation(nil, value: store.selectedProvider)
     }
 
     @ViewBuilder
@@ -437,32 +439,28 @@ struct PopoverView: View {
             }
 
             Divider()
-            HStack(spacing: 8) {
-                Menu {
-                    Button {
-                        store.startAddAccount(.claude)
-                    } label: { Label("Claude Account…", systemImage: ProviderKind.claude.symbol) }
-                    if st.desktop.claude.installed {
-                        Button {
-                            store.startClaudeDesktopSignin()
-                        } label: { Label("Claude Desktop Sign-In…", systemImage: "macwindow.badge.plus") }
-                    }
-                    Button {
-                        store.startAddAccount(.codex)
-                    } label: { Label("Codex Account…", systemImage: ProviderKind.codex.symbol) }
-                    Button {
-                        store.startAddAccount(.antigravity)
-                    } label: { Label("Antigravity (Google)…", systemImage: ProviderKind.antigravity.symbol) }
-                    Divider()
-                    Button {
-                        openManager(.remotes)
-                    } label: { Label("Add Remote VPS…", systemImage: "server.rack") }
+            HStack(spacing: 6) {
+                Button {
+                    store.startAddAccount(store.selectedProvider)
                 } label: {
-                    Label("Add Account", systemImage: "plus")
+                    Label("Add \(store.selectedProvider.title)", systemImage: "plus")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .font(.system(size: 12, weight: .medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("n", modifiers: .command)
+                .help("Add a new \(store.selectedProvider.title) account (⌘N)")
+
+                if store.selectedProvider == .claude && st.desktop.claude.installed {
+                    Button {
+                        store.startClaudeDesktopSignin()
+                    } label: {
+                        Image(systemName: "macwindow.badge.plus")
+                            .font(.system(size: 11.5))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Sign in to Claude Desktop")
+                }
 
                 Spacer()
 
