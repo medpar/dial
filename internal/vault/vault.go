@@ -2,7 +2,7 @@
 //
 // Layout (directories 0700, files 0600):
 //
-//	profiles/<provider>/<id>/profile.json   metadata, no secrets
+//	profiles/<provider>/<id>/profile.json    metadata, no secrets
 //	profiles/<provider>/<id>/<secret files>  provider-owned credentials
 //
 // Each profile directory is the single source of truth for that account on
@@ -11,6 +11,8 @@
 package vault
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -29,20 +31,37 @@ import (
 type Provider string
 
 const (
-	Claude Provider = "claude"
-	Codex  Provider = "codex"
+	Claude      Provider = "claude"
+	Codex       Provider = "codex"
+	Antigravity Provider = "antigravity"
 )
 
-var Providers = []Provider{Claude, Codex}
+var Providers = []Provider{Claude, Codex, Antigravity}
 
 func ParseProvider(s string) (Provider, bool) {
-	switch strings.ToLower(s) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "claude", "cc", "anthropic", "c":
 		return Claude, true
 	case "codex", "cx", "openai", "chatgpt", "x":
 		return Codex, true
+	case "antigravity", "agy", "ag", "google", "gemini", "g":
+		return Antigravity, true
 	}
 	return "", false
+}
+
+// DisplayName returns the human-facing title of a provider.
+func (p Provider) DisplayName() string {
+	switch p {
+	case Claude:
+		return "Claude"
+	case Codex:
+		return "Codex"
+	case Antigravity:
+		return "Antigravity"
+	default:
+		return string(p)
+	}
 }
 
 // Profile is the non-secret metadata of one stored account.
@@ -52,22 +71,75 @@ type Profile struct {
 	Label    string   `json:"label"`
 	Email    string   `json:"email,omitempty"`
 	Name     string   `json:"name,omitempty"`
-	// AccountID is Claude's accountUuid or Codex's chatgpt_account_id
-	// (the workspace the login belongs to).
+	// AccountID is Claude's accountUuid, Codex's chatgpt_account_id, or Antigravity's normalized email/sub.
 	AccountID string `json:"account_id,omitempty"`
-	// UserID is Codex's chatgpt_user_id; empty for Claude.
+	// UserID is Codex's chatgpt_user_id; empty for Claude/Antigravity.
 	UserID  string `json:"user_id,omitempty"`
 	OrgID   string `json:"org_id,omitempty"`
 	OrgName string `json:"org_name,omitempty"`
 	Plan    string `json:"plan,omitempty"`
 	Tier    string `json:"tier,omitempty"`
-	// Lineage identifies a token family. Copies that share a lineage hold
-	// the same rotating refresh token and must be merged newest-wins.
-	Lineage   string    `json:"lineage,omitempty"`
-	Origin    string    `json:"origin,omitempty"`
-	Order     int       `json:"order,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	// Lineage identifies a rotating token family. Copies sharing a lineage merge
+	// newest-wins; a fresh login gets a new lineage and replaces the old family.
+	Lineage string `json:"lineage,omitempty"`
+	Origin  string `json:"origin,omitempty"`
+	Order   int    `json:"order,omitempty"`
+	Pinned  bool   `json:"pinned,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Color   string `json:"color,omitempty"`
+	// PrevRefreshFPs remembers recent refresh-token hashes so a live login rotated
+	// once by a running CLI can still be matched back to this profile.
+	PrevRefreshFPs []string `json:"prev_refresh_fps,omitempty"`
+	// Lifecycle timestamps (UTC).
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
+	LastAuthAt      *time.Time `json:"last_auth_at,omitempty"`
+	LastRefreshedAt *time.Time `json:"last_refreshed_at,omitempty"`
+	// ExpiredSince is set when the provider authoritatively rejects the refresh
+	// token (or credentials are missing). Profiles remaining expired past
+	// config.PruneExpiredDays (default 5) are automatically removed.
+	ExpiredSince  *time.Time `json:"expired_since,omitempty"`
+	CooldownUntil *time.Time `json:"cooldown_until,omitempty"`
+}
+
+// TokenFP returns a short non-reversible fingerprint of a token.
+func TokenFP(tok string) string {
+	if tok == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:12])
+}
+
+// RememberRefreshFP records fp at the front of PrevRefreshFPs, keeping up to 5.
+func (p *Profile) RememberRefreshFP(fp string) {
+	if fp == "" {
+		return
+	}
+	out := []string{fp}
+	for _, x := range p.PrevRefreshFPs {
+		if x != "" && x != fp {
+			out = append(out, x)
+		}
+		if len(out) >= 5 {
+			break
+		}
+	}
+	p.PrevRefreshFPs = out
+}
+
+// HasRefreshFP reports whether fp matches any recorded fingerprint.
+func (p Profile) HasRefreshFP(fp string) bool {
+	if fp == "" {
+		return false
+	}
+	for _, x := range p.PrevRefreshFPs {
+		if x == fp {
+			return true
+		}
+	}
+	return false
 }
 
 // Key identifies the account across machines, independent of local ids.
@@ -75,10 +147,18 @@ func (p Profile) Key() string {
 	switch p.Provider {
 	case Codex:
 		return "codex:" + p.UserID + "/" + p.AccountID
+	case Antigravity:
+		if p.AccountID != "" {
+			return "antigravity:" + strings.ToLower(p.AccountID)
+		}
+		return "antigravity:" + strings.ToLower(p.Email)
 	default:
 		return "claude:" + p.AccountID + "/" + p.OrgID
 	}
 }
+
+// Ref returns the canonical "provider:id" identifier.
+func (p Profile) Ref() string { return string(p.Provider) + ":" + p.ID }
 
 // Display is the short human label for lists and the menu bar.
 func (p Profile) Display() string {
@@ -89,6 +169,11 @@ func (p Profile) Display() string {
 		return p.Email
 	}
 	return p.ID
+}
+
+// InCooldown reports whether the profile is currently paused by the user.
+func (p Profile) InCooldown(now time.Time) bool {
+	return p.CooldownUntil != nil && now.Before(*p.CooldownUntil)
 }
 
 type Vault struct{ Root string }
@@ -107,7 +192,7 @@ func (v *Vault) List(p Provider) ([]Profile, error) {
 	}
 	var out []Profile
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		prof, err := v.Get(p, e.Name())
@@ -117,6 +202,9 @@ func (v *Vault) List(p Provider) ([]Profile, error) {
 		out = append(out, prof)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Pinned != out[j].Pinned {
+			return out[i].Pinned
+		}
 		if out[i].Order != out[j].Order {
 			return out[i].Order < out[j].Order
 		}
@@ -172,6 +260,9 @@ func (v *Vault) Delete(p Provider, id string) error {
 
 func (v *Vault) Rename(p Provider, oldID, newID string) error {
 	newID = Slug(newID)
+	if newID == oldID {
+		return nil
+	}
 	if fsutil.Exists(v.Dir(p, newID)) {
 		return fmt.Errorf("%s profile %q already exists", p, newID)
 	}
@@ -187,9 +278,12 @@ func (v *Vault) Rename(p Provider, oldID, newID string) error {
 
 // FindByKey returns the profile with the given cross-machine key.
 func (v *Vault) FindByKey(p Provider, key string) (Profile, bool) {
+	if key == "" {
+		return Profile{}, false
+	}
 	list, _ := v.List(p)
 	for _, prof := range list {
-		if prof.Key() == key {
+		if strings.EqualFold(prof.Key(), key) {
 			return prof, true
 		}
 	}
@@ -225,7 +319,7 @@ func (v *Vault) UniqueID(p Provider, base string) string {
 }
 
 // Resolve finds a profile from a user reference: "work", "claude:work",
-// "codex/2" (1-based index), an email, or a unique id prefix.
+// "agy/2" (1-based index), an email, or a unique id prefix.
 func (v *Vault) Resolve(ref string, hint Provider) (Profile, error) {
 	ref = strings.TrimSpace(ref)
 	provs := Providers
@@ -255,10 +349,11 @@ func (v *Vault) Resolve(ref string, hint Provider) (Profile, error) {
 		}
 	}
 	if len(matches) == 0 {
+		low := strings.ToLower(ref)
 		for _, p := range provs {
 			list, _ := v.List(p)
 			for _, prof := range list {
-				if strings.HasPrefix(prof.ID, strings.ToLower(ref)) {
+				if strings.HasPrefix(strings.ToLower(prof.ID), low) || strings.HasPrefix(strings.ToLower(prof.Label), low) {
 					matches = append(matches, prof)
 				}
 			}
@@ -272,7 +367,7 @@ func (v *Vault) Resolve(ref string, hint Provider) (Profile, error) {
 	}
 	var names []string
 	for _, m := range matches {
-		names = append(names, string(m.Provider)+":"+m.ID)
+		names = append(names, m.Ref())
 	}
 	return Profile{}, fmt.Errorf("%q is ambiguous: %s", ref, strings.Join(names, ", "))
 }

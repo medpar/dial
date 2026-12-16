@@ -6,43 +6,43 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/medpar/dial/internal/antigravity"
 	"github.com/medpar/dial/internal/claude"
 	"github.com/medpar/dial/internal/codex"
 	"github.com/medpar/dial/internal/remote"
 	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/stream"
 	"github.com/medpar/dial/internal/usage"
 	"github.com/medpar/dial/internal/vault"
 )
 
-// Remote sync keeps another machine (a VPS running Claude Code / Codex for
-// remote control) on the same account as this one.
-//
-// Refresh tokens rotate and are single-use, so two machines must not share
-// one login: whichever refreshes second is logged out. Each machine
-// therefore holds its own token family per account, matched across
-// machines by account key. `dial remote seed` mints that family here (a
-// browser login on this machine) and installs it on the remote; after that
-// every switch just tells the remote which account to activate.
-
 type RemoteProfile struct {
-	Provider vault.Provider `json:"provider"`
-	ID       string         `json:"id"`
-	Key      string         `json:"key"`
-	Label    string         `json:"label"`
-	Email    string         `json:"email,omitempty"`
-	Plan     string         `json:"plan,omitempty"`
-	Lineage  string         `json:"lineage,omitempty"`
-	Active   bool           `json:"active"`
-	LoggedIn bool           `json:"logged_in"`
+	Provider        vault.Provider  `json:"provider"`
+	ID              string          `json:"id"`
+	Key             string          `json:"key"`
+	Label           string          `json:"label"`
+	Email           string          `json:"email,omitempty"`
+	Plan            string          `json:"plan,omitempty"`
+	Lineage         string          `json:"lineage,omitempty"`
+	Active          bool            `json:"active"`
+	LoggedIn        bool            `json:"logged_in"`
+	AuthState       usage.AuthState `json:"auth_state,omitempty"`
+	AuthError       string          `json:"auth_error,omitempty"`
+	ExpiredSince    *time.Time      `json:"expired_since,omitempty"`
+	LastRefreshedAt *time.Time      `json:"last_refreshed_at,omitempty"`
 }
 
 type RemoteInfo struct {
 	Version  string          `json:"version"`
 	Host     string          `json:"host"`
+	OS       string          `json:"os,omitempty"`
+	Arch     string          `json:"arch,omitempty"`
+	CLIs     map[string]bool `json:"clis,omitempty"`
 	Profiles []RemoteProfile `json:"profiles"`
 }
 
@@ -56,40 +56,72 @@ type ApplyRequest struct {
 	Key      string         `json:"key"`
 	Label    string         `json:"label,omitempty"`
 	Activate bool           `json:"activate"`
-	// Seed installs Push as this host's own login for the account,
-	// replacing any older one.
-	Seed bool   `json:"seed,omitempty"`
-	Push *Push  `json:"push,omitempty"`
-	From string `json:"from,omitempty"`
+	Seed     bool           `json:"seed,omitempty"`
+	Remove   bool           `json:"remove,omitempty"`
+	Force    bool           `json:"force,omitempty"`
+	Push     *Push          `json:"push,omitempty"`
+	From     string         `json:"from,omitempty"`
 }
 
 type ApplyResponse struct {
 	OK        bool   `json:"ok"`
 	ProfileID string `json:"profile_id,omitempty"`
 	Missing   bool   `json:"missing,omitempty"`
+	Expired   bool   `json:"expired,omitempty"`
 	Message   string `json:"message,omitempty"`
 }
 
-// Info describes this host for a remote caller.
+// Info describes this host for a remote caller (never includes secrets).
 func (c *Core) Info(version string) RemoteInfo {
 	host, _ := os.Hostname()
-	info := RemoteInfo{Version: version, Host: host}
+	clis := map[string]bool{}
+	for _, pair := range [][2]string{{"claude", "claude"}, {"codex", "codex"}, {"antigravity", "agy"}} {
+		_, err := FindBinary(pair[1])
+		clis[pair[0]] = err == nil
+	}
+	info := RemoteInfo{
+		Version:  version,
+		Host:     host,
+		OS:       runtime.GOOS,
+		Arch:     runtime.GOARCH,
+		CLIs:     clis,
+		Profiles: []RemoteProfile{},
+	}
+	cache := usage.LoadCache()
 	for _, prov := range vault.Providers {
 		live := c.LiveKey(prov)
 		list, _ := c.Vault.List(prov)
 		for _, p := range list {
-			rp := RemoteProfile{Provider: prov, ID: p.ID, Key: p.Key(), Label: p.Display(), Email: p.Email, Plan: p.Plan, Lineage: p.Lineage, Active: p.Key() == live}
-			switch prov {
-			case vault.Claude:
-				if cr, err := c.LoadClaude(p); err == nil {
-					rp.LoggedIn = cr.OAuth.HasLogin()
-				}
-			case vault.Codex:
-				if a, err := c.LoadCodex(p); err == nil {
-					rp.LoggedIn = a.HasLogin()
+			loggedIn := c.ProfileHasLogin(p)
+			tokFP := c.ProfileTokenFP(p)
+			as := usage.AuthUnknown
+			ae := ""
+			if !loggedIn {
+				as = usage.AuthLoggedOut
+			} else if r, ok := cache.Get(p.Ref()); ok {
+				if r.IsExpiredFor(tokFP) {
+					as, ae = usage.AuthExpired, r.Error
+				} else if r.AuthState == usage.AuthOK || (r.Error == "" && !r.FetchedAt.IsZero()) {
+					as = usage.AuthOK
+				} else if r.AuthState == usage.AuthError {
+					as, ae = usage.AuthError, r.Error
 				}
 			}
-			info.Profiles = append(info.Profiles, rp)
+			info.Profiles = append(info.Profiles, RemoteProfile{
+				Provider:        prov,
+				ID:              p.ID,
+				Key:             p.Key(),
+				Label:           p.Display(),
+				Email:           p.Email,
+				Plan:            p.Plan,
+				Lineage:         p.Lineage,
+				Active:          live != "" && strings.EqualFold(p.Key(), live),
+				LoggedIn:        loggedIn,
+				AuthState:       as,
+				AuthError:       ae,
+				ExpiredSince:    p.ExpiredSince,
+				LastRefreshedAt: p.LastRefreshedAt,
+			})
 		}
 	}
 	return info
@@ -98,9 +130,18 @@ func (c *Core) Info(version string) RemoteInfo {
 // Apply handles a remote caller's request on this host.
 func (c *Core) Apply(ctx context.Context, req ApplyRequest) ApplyResponse {
 	p, ok := c.Vault.FindByKey(req.Provider, req.Key)
+	if req.Remove {
+		if !ok {
+			return ApplyResponse{OK: true, Message: "already absent"}
+		}
+		if err := c.DeleteProfile(p); err != nil {
+			return ApplyResponse{Message: err.Error()}
+		}
+		return ApplyResponse{OK: true, ProfileID: p.ID, Message: "removed"}
+	}
 	if req.Push != nil {
 		var err error
-		p, err = c.acceptPush(ctx, req, p, ok)
+		p, err = c.acceptPush(req, p, ok)
 		if err != nil {
 			return ApplyResponse{Message: err.Error()}
 		}
@@ -109,11 +150,11 @@ func (c *Core) Apply(ctx context.Context, req ApplyRequest) ApplyResponse {
 	if !ok {
 		return ApplyResponse{Missing: true, Message: fmt.Sprintf("no %s login for %s on this host", req.Provider, req.Label)}
 	}
-	// Never activate a login this host already knows is dead; report it as
-	// missing so the caller offers to seed a fresh one.
-	if req.Activate && req.Push == nil {
-		if r, cached := usage.LoadCache().Get(string(p.Provider) + ":" + p.ID); cached && len(r.Windows) == 0 && strings.Contains(r.Error, "login expired") {
-			return ApplyResponse{Missing: true, ProfileID: p.ID, Message: fmt.Sprintf("%s login for %s has expired on this host", req.Provider, req.Label)}
+	// Only block activation when the cached verdict is an authoritative terminal
+	// expiry matching the CURRENT refresh token fingerprint (and not a fresh push).
+	if req.Activate && req.Push == nil && !req.Force {
+		if r, cached := usage.LoadCache().Get(p.Ref()); cached && r.IsExpiredFor(c.ProfileTokenFP(p)) {
+			return ApplyResponse{Missing: true, Expired: true, ProfileID: p.ID, Message: fmt.Sprintf("%s login for %s expired on this host", req.Provider, req.Label)}
 		}
 	}
 	if req.Activate {
@@ -124,7 +165,7 @@ func (c *Core) Apply(ctx context.Context, req ApplyRequest) ApplyResponse {
 	return ApplyResponse{OK: true, ProfileID: p.ID}
 }
 
-func (c *Core) acceptPush(ctx context.Context, req ApplyRequest, existing vault.Profile, exists bool) (vault.Profile, error) {
+func (c *Core) acceptPush(req ApplyRequest, existing vault.Profile, exists bool) (vault.Profile, error) {
 	l, err := c.Lock()
 	if err != nil {
 		return existing, err
@@ -135,6 +176,7 @@ func (c *Core) acceptPush(ctx context.Context, req ApplyRequest, existing vault.
 	if req.From != "" {
 		origin = "remote:" + req.From
 	}
+	var p vault.Profile
 	switch req.Provider {
 	case vault.Claude:
 		o, err := claude.NewOAuth(req.Push.Secret.Claude)
@@ -146,13 +188,13 @@ func (c *Core) acceptPush(ctx context.Context, req ApplyRequest, existing vault.
 		if acct.Key() != req.Key {
 			return existing, errors.New("pushed credentials do not match the requested account")
 		}
-		lineage := meta.Lineage
-		if exists && !req.Seed && existing.Lineage != lineage {
-			// This host already has its own login; never overwrite it with a copy.
+		if exists && !req.Seed && existing.Lineage != meta.Lineage {
 			return existing, nil
 		}
-		p, _, err := c.storeClaude(o, raw, acct, req.Label, origin, lineage)
-		return p, err
+		p, _, err = c.storeClaude(o, raw, acct, req.Label, origin, meta.Lineage)
+		if err != nil {
+			return existing, err
+		}
 	case vault.Codex:
 		a, err := codex.Parse(req.Push.Secret.Codex)
 		if err != nil || !a.HasLogin() {
@@ -164,10 +206,31 @@ func (c *Core) acceptPush(ctx context.Context, req ApplyRequest, existing vault.
 		if exists && !req.Seed && existing.Lineage != meta.Lineage {
 			return existing, nil
 		}
-		p, _, err := c.ImportCodexAuth(a, req.Label, origin, meta.Lineage)
-		return p, err
+		p, _, err = c.ImportCodexAuth(a, req.Label, origin, meta.Lineage)
+		if err != nil {
+			return existing, err
+		}
+	case vault.Antigravity:
+		cred, err := antigravity.Parse(req.Push.Secret.Antigravity)
+		if err != nil || !cred.HasLogin() {
+			return existing, errors.New("pushed Antigravity credentials are empty")
+		}
+		if !strings.EqualFold(cred.Key(), req.Key) {
+			return existing, errors.New("pushed credentials do not match the requested account")
+		}
+		if exists && !req.Seed && existing.Lineage != meta.Lineage {
+			return existing, nil
+		}
+		p, _, err = c.ImportAntigravity(cred, req.Label, origin, meta.Lineage)
+		if err != nil {
+			return existing, err
+		}
+	default:
+		return existing, errors.New("unknown provider")
 	}
-	return existing, errors.New("unknown provider")
+	// Always clear any stale cached "expired" verdict after a seed/push!
+	c.clearStaleUsage(p)
+	return p, nil
 }
 
 func (c *Core) Remote(name string) (state.Remote, error) {
@@ -176,14 +239,17 @@ func (c *Core) Remote(name string) (state.Remote, error) {
 			return r, nil
 		}
 	}
-	return state.Remote{}, fmt.Errorf("no remote named %q (see `dial remote ls`)", name)
+	return state.Remote{}, fmt.Errorf("no remote named %q", name)
 }
 
-func remoteFollows(r state.Remote, p vault.Provider) bool {
+func RemoteFollows(r state.Remote, p vault.Provider) bool {
 	if len(r.Providers) == 0 {
 		return true
 	}
 	for _, x := range r.Providers {
+		if pp, ok := vault.ParseProvider(x); ok && pp == p {
+			return true
+		}
 		if strings.EqualFold(x, string(p)) {
 			return true
 		}
@@ -204,7 +270,6 @@ func callApply(ctx context.Context, r state.Remote, req ApplyRequest) (ApplyResp
 	return resp, fmt.Errorf("%s: unexpected reply from dial", r.Name)
 }
 
-// RemoteInfo fetches a remote host's profiles.
 func (c *Core) RemoteInfo(ctx context.Context, r state.Remote) (RemoteInfo, error) {
 	out, err := remote.Run(ctx, r, []string{"remote-agent", "info"}, nil, 20*time.Second)
 	if err != nil {
@@ -217,56 +282,66 @@ func (c *Core) RemoteInfo(ctx context.Context, r state.Remote) (RemoteInfo, erro
 	return info, nil
 }
 
-// SyncRemotes makes every auto remote follow p. It returns one result per
-// remote and records them in state.
+// RemoteUse activates p directly on a single remote r (even if r.Auto is false).
+func (c *Core) RemoteUse(ctx context.Context, r state.Remote, p vault.Profile) state.SyncResult {
+	host, _ := os.Hostname()
+	res := state.SyncResult{Remote: r.Name, At: time.Now().UTC(), ProfileID: p.ID}
+	resp, err := callApply(ctx, r, ApplyRequest{Provider: p.Provider, Key: p.Key(), Label: p.Display(), Activate: true, From: host})
+	switch {
+	case err != nil:
+		res.Message = err.Error()
+	case resp.Missing:
+		res.Missing = true
+		res.Expired = resp.Expired || strings.Contains(resp.Message, "expired")
+		if res.Expired {
+			res.Message = fmt.Sprintf("%s login expired on %s", p.Display(), r.Name)
+		} else {
+			res.Message = fmt.Sprintf("%s not yet set up on %s", p.Display(), r.Name)
+		}
+	case !resp.OK:
+		res.Message = resp.Message
+	default:
+		res.OK = true
+		res.ProfileID = resp.ProfileID
+		res.Message = p.Display()
+	}
+	_ = state.Update(func(s *state.State) {
+		s.Sync[r.Name+":"+string(p.Provider)] = res
+	})
+	return res
+}
+
+// RemoteRemoveProfile deletes an account profile from remote r.
+func (c *Core) RemoteRemoveProfile(ctx context.Context, r state.Remote, prov vault.Provider, key string) (ApplyResponse, error) {
+	return callApply(ctx, r, ApplyRequest{Provider: prov, Key: key, Remove: true})
+}
+
+// SyncRemotes makes every auto remote following p.Provider switch to p.
 func (c *Core) SyncRemotes(ctx context.Context, p vault.Profile) []state.SyncResult {
 	var targets []state.Remote
 	for _, r := range c.Config.Remotes {
-		if r.Auto && remoteFollows(r, p.Provider) {
+		if r.Auto && RemoteFollows(r, p.Provider) {
 			targets = append(targets, r)
 		}
 	}
 	if len(targets) == 0 {
 		return nil
 	}
-	host, _ := os.Hostname()
 	results := make([]state.SyncResult, len(targets))
 	var wg sync.WaitGroup
 	for i, r := range targets {
 		wg.Add(1)
 		go func(i int, r state.Remote) {
 			defer wg.Done()
-			res := state.SyncResult{Remote: r.Name, At: time.Now().UTC()}
-			resp, err := callApply(ctx, r, ApplyRequest{Provider: p.Provider, Key: p.Key(), Label: p.Display(), Activate: true, From: host})
-			switch {
-			case err != nil:
-				res.Message = err.Error()
-			case resp.Missing:
-				what := "has no login"
-				if strings.Contains(resp.Message, "expired") {
-					what = "has an expired login"
-				}
-				res.Message = fmt.Sprintf("%s %s for %s; run `dial remote seed %s %s:%s`", r.Name, what, p.Display(), r.Name, p.Provider, p.ID)
-			case !resp.OK:
-				res.Message = resp.Message
-			default:
-				res.OK = true
-				res.Message = fmt.Sprintf("%s → %s", p.Provider, resp.ProfileID)
-			}
-			results[i] = res
+			results[i] = c.RemoteUse(ctx, r, p)
 		}(i, r)
 	}
 	wg.Wait()
-	_ = state.Update(func(s *state.State) {
-		for _, res := range results {
-			s.Sync[res.Remote+":"+string(p.Provider)] = res
-		}
-	})
 	return results
 }
 
-// Seed mints a fresh login for p here (browser) and installs it on r as
-// r's own token family. Nothing changes locally.
+// Seed mints a fresh login for p here (browser) and installs it on r as r's
+// own independent token family. Nothing changes in the local vault.
 func (c *Core) Seed(ctx context.Context, r state.Remote, p vault.Profile, opt LoginOptions, activate bool) (ApplyResponse, error) {
 	if opt.Email == "" {
 		opt.Email = p.Email
@@ -275,18 +350,33 @@ func (c *Core) Seed(ctx context.Context, r state.Remote, p vault.Profile, opt Lo
 	if err != nil {
 		return ApplyResponse{}, err
 	}
-	if meta.Key() != p.Key() {
-		return ApplyResponse{}, fmt.Errorf("you signed in as %s, but %s is %s; sign in to the right account in your browser and retry", meta.Email, p.ID, p.Email)
+	if !strings.EqualFold(meta.Key(), p.Key()) {
+		return ApplyResponse{}, fmt.Errorf("you signed in as %s, expected %s; sign in to the matching account and retry", meta.Email, p.Email)
 	}
+	opt.Emitter.Status(fmt.Sprintf("Installing login on %s…", r.Name))
 	host, _ := os.Hostname()
-	return callApply(ctx, r, ApplyRequest{
+	resp, err := callApply(ctx, r, ApplyRequest{
 		Provider: p.Provider, Key: p.Key(), Label: p.Display(), Activate: activate, Seed: true,
 		Push: &Push{Profile: meta, Secret: secret}, From: host,
 	})
+	if err == nil && resp.OK {
+		_ = state.Update(func(s *state.State) {
+			if activate {
+				s.Sync[r.Name+":"+string(p.Provider)] = state.SyncResult{
+					Remote: r.Name, At: time.Now().UTC(), OK: true, ProfileID: resp.ProfileID, Message: p.Display(),
+				}
+			}
+		})
+		state.LogEvent(state.Event{
+			At: time.Now().UTC(), Kind: "remote", Provider: string(p.Provider), Profile: p.ID, OK: true,
+			Message: fmt.Sprintf("Seeded %s (%s) to %s", p.Display(), p.Provider.DisplayName(), r.Name),
+		})
+	}
+	return resp, err
 }
 
-// Share copies this host's login for p to r (same token family). Only safe
-// when the account is used on one machine at a time; prefer Seed.
+// Share copies this host's login for p to r (same token family). Prefer Seed
+// when both machines may use the account concurrently.
 func (c *Core) Share(ctx context.Context, r state.Remote, p vault.Profile, activate bool) (ApplyResponse, error) {
 	secret, err := c.ExportSecret(p)
 	if err != nil {
@@ -297,4 +387,9 @@ func (c *Core) Share(ctx context.Context, r state.Remote, p vault.Profile, activ
 		Provider: p.Provider, Key: p.Key(), Label: p.Display(), Activate: activate, Seed: true,
 		Push: &Push{Profile: p, Secret: secret}, From: host,
 	})
+}
+
+// InstallRemote installs or updates dial on r over SSH.
+func (c *Core) InstallRemote(ctx context.Context, r state.Remote, localDir string, emit *stream.Emitter) (string, error) {
+	return remote.Install(ctx, r, localDir, emit)
 }

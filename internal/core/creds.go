@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/medpar/dial/internal/antigravity"
 	"github.com/medpar/dial/internal/claude"
 	"github.com/medpar/dial/internal/codex"
 	"github.com/medpar/dial/internal/fsutil"
@@ -55,11 +56,56 @@ func (c *Core) SaveCodex(p vault.Profile, a *codex.Auth) error {
 	return a.Save(filepath.Join(c.Vault.Dir(vault.Codex, p.ID), codex.AuthFile))
 }
 
+func (c *Core) LoadAntigravity(p vault.Profile) (*antigravity.Credential, error) {
+	return antigravity.Load(filepath.Join(c.Vault.Dir(vault.Antigravity, p.ID), antigravity.CredFile))
+}
+
+func (c *Core) SaveAntigravity(p vault.Profile, cred *antigravity.Credential) error {
+	return cred.Save(filepath.Join(c.Vault.Dir(vault.Antigravity, p.ID), antigravity.CredFile))
+}
+
+// ProfileTokenFP returns a short non-reversible fingerprint of the profile's
+// stored refresh token (or empty if unavailable).
+func (c *Core) ProfileTokenFP(p vault.Profile) string {
+	switch p.Provider {
+	case vault.Claude:
+		if cr, err := c.LoadClaude(p); err == nil {
+			return vault.TokenFP(cr.OAuth.RefreshToken())
+		}
+	case vault.Codex:
+		if a, err := c.LoadCodex(p); err == nil {
+			return vault.TokenFP(a.Tokens().RefreshToken)
+		}
+	case vault.Antigravity:
+		if cred, err := c.LoadAntigravity(p); err == nil {
+			return vault.TokenFP(cred.RefreshToken())
+		}
+	}
+	return ""
+}
+
+// ProfileHasLogin reports whether p currently has usable credentials on disk.
+func (c *Core) ProfileHasLogin(p vault.Profile) bool {
+	switch p.Provider {
+	case vault.Claude:
+		cr, err := c.LoadClaude(p)
+		return err == nil && cr.OAuth.HasLogin()
+	case vault.Codex:
+		a, err := c.LoadCodex(p)
+		return err == nil && a.HasLogin()
+	case vault.Antigravity:
+		cred, err := c.LoadAntigravity(p)
+		return err == nil && cred.HasLogin()
+	}
+	return false
+}
+
 // Secret is a provider-neutral credential bundle used for remote transfer.
 type Secret struct {
-	Claude  json.RawMessage `json:"claude_oauth,omitempty"`
-	Account json.RawMessage `json:"claude_account,omitempty"`
-	Codex   json.RawMessage `json:"codex_auth,omitempty"`
+	Claude      json.RawMessage `json:"claude_oauth,omitempty"`
+	Account     json.RawMessage `json:"claude_account,omitempty"`
+	Codex       json.RawMessage `json:"codex_auth,omitempty"`
+	Antigravity json.RawMessage `json:"antigravity_cred,omitempty"`
 }
 
 func (c *Core) ExportSecret(p vault.Profile) (Secret, error) {
@@ -77,6 +123,13 @@ func (c *Core) ExportSecret(p vault.Profile) (Secret, error) {
 		}
 		b, err := a.Bytes()
 		return Secret{Codex: b}, err
+	case vault.Antigravity:
+		cred, err := c.LoadAntigravity(p)
+		if err != nil {
+			return Secret{}, err
+		}
+		b, err := cred.Bytes()
+		return Secret{Antigravity: b}, err
 	}
 	return Secret{}, fmt.Errorf("unknown provider %q", p.Provider)
 }
@@ -101,6 +154,15 @@ func (c *Core) ImportSecret(p vault.Profile, s Secret) error {
 			return err
 		}
 		return c.SaveCodex(p, a)
+	case vault.Antigravity:
+		if len(s.Antigravity) == 0 {
+			return errors.New("secret has no Antigravity credentials")
+		}
+		cred, err := antigravity.Parse(s.Antigravity)
+		if err != nil {
+			return err
+		}
+		return c.SaveAntigravity(p, cred)
 	}
 	return fmt.Errorf("unknown provider %q", p.Provider)
 }

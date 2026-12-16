@@ -3,93 +3,162 @@ import Carbon
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
-    private var item: NSStatusItem!
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+    private var statusItem: NSStatusItem!
     private var popover: NSPopover?
+    private var managerWindow: NSWindow?
     private let store = Store()
     private var hotKey: HotKey?
     private var outsideClicks: Any?
     private var lastClosed = Date.distantPast
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let b = item.button {
-            b.image = StatusIcon.image(claude: nil, codex: nil)
+        installMainMenu()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let b = statusItem.button {
+            b.image = StatusIcon.image(values: [nil, nil])
             b.imagePosition = .imageLeading
             b.target = self
-            b.action = #selector(toggle(_:))
+            b.action = #selector(togglePopover(_:))
             b.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
+
         store.onChange = { [weak self] in self?.updateIcon() }
-        store.closeMenu = { [weak self] in self?.close() }
-        DesktopSignin.closeMenu = { [weak self] in self?.close() }
-        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.close() }
-        }
+        store.closePopover = { [weak self] in self?.closePopover() }
+        store.openManagerWindow = { [weak self] section in self?.showManager(section: section) }
+
         store.start()
-        // ⌥⌘D toggles the menu from anywhere.
+
+        // ⌥⌘D toggles the menu bar popover from anywhere.
         hotKey = HotKey(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(optionKey | cmdKey)) { [weak self] in
-            Task { @MainActor in self?.toggle(nil) }
+            Task { @MainActor in self?.togglePopover(nil) }
         }
-        // Refresh after wake so resets and the icon are current.
-        if ProcessInfo.processInfo.environment["DIAL_OPEN_ON_LAUNCH"] != nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.toggle(nil) }
-        }
+
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.store.load(refresh: true) }
+            Task { @MainActor in self?.store.handleWake() }
+        }
+
+        let env = ProcessInfo.processInfo.environment
+        if env["DIAL_OPEN_ON_LAUNCH"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.togglePopover(nil) }
+        } else if env["DIAL_OPEN_MANAGER"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showManager(section: nil) }
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showManager(section: nil)
+        return true
+    }
+
+    /// Standard menu bar items so ⌘C / ⌘V / ⌘A / ⌘Z / ⌘W / ⌘Q work cleanly
+    /// inside TextFields in the Manager window and sheets.
+    private func installMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Dial", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Dial", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+
+        let winItem = NSMenuItem()
+        let winMenu = NSMenu(title: "Window")
+        winMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        winMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        winItem.submenu = winMenu
+        main.addItem(winItem)
+
+        NSApp.mainMenu = main
+    }
+
+    @objc private func openSettings() {
+        showManager(section: .settings)
+    }
+
     private func updateIcon() {
-        guard let b = item.button else { return }
-        let c = store.activePeak("claude"), x = store.activePeak("codex")
-        let alert = [c, x].compactMap { $0 }.contains { $0 >= 90 }
-        b.image = StatusIcon.image(claude: c, codex: x, alert: alert)
-        if store.showPercent {
-            let parts = [c.map { "\(Int($0.rounded()))" }, x.map { "\(Int($0.rounded()))" }].compactMap { $0 }
-            b.attributedTitle = NSAttributedString(string: parts.isEmpty ? "" : " " + parts.joined(separator: "·"),
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)])
-        } else {
-            b.title = ""
+        guard let b = statusItem.button else { return }
+        var activePeaks: [(ProviderKind, Double?, String?)] = []
+        for kind in ProviderKind.allCases {
+            if let ps = store.status?.provider(kind.rawValue), !ps.profiles.isEmpty {
+                activePeaks.append((kind, ps.activeProfile?.maxUsed, ps.activeProfile?.label))
+            }
         }
+        let values = activePeaks.map(\.1)
+        let alert = values.compactMap { $0 }.contains { $0 >= 90 }
+        b.image = StatusIcon.image(values: values, alert: alert)
+
+        let title: String
+        switch store.barReadout {
+        case .none:
+            title = ""
+        case .peak:
+            if let m = values.compactMap({ $0 }).max() { title = " \(Int(m.rounded()))%" } else { title = "" }
+        case .all:
+            let parts = values.compactMap { $0.map { "\(Int($0.rounded()))" } }
+            title = parts.isEmpty ? "" : " " + parts.joined(separator: "·")
+        case .activeName:
+            if let cur = store.status?.provider(store.selectedProvider.rawValue)?.activeProfile {
+                let short = cur.label.split(separator: "@").first.map(String.init) ?? cur.label
+                title = " " + String(short.prefix(14))
+            } else {
+                title = ""
+            }
+        }
+        b.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)]
+        )
+
         var tip = "Dial"
-        if let st = store.status {
-            for ps in st.providers {
-                if let p = ps.profiles.first(where: \.active) {
-                    let pct = p.maxUsed.map { " \(Int($0.rounded()))%" } ?? ""
-                    tip += "\n\(ps.provider): \(p.label)\(pct)"
-                }
+        for (kind, peak, label) in activePeaks {
+            if let label {
+                let pct = peak.map { " · \(Int($0.rounded()))%" } ?? ""
+                tip += "\n\(kind.title): \(label)\(pct)"
             }
         }
         b.toolTip = tip
     }
 
-    @objc private func toggle(_ sender: Any?) {
+    // MARK: Popover
+
+    @objc private func togglePopover(_ sender: Any?) {
         if let p = popover, p.isShown {
-            close()
+            closePopover()
             return
         }
-        // A click on the icon first closes the open popover (transient
-        // behaviour), then arrives here: don't reopen it straight away.
-        if sender is NSStatusBarButton, Date().timeIntervalSince(lastClosed) < 0.3 { return }
+        if sender is NSStatusBarButton, Date().timeIntervalSince(lastClosed) < 0.25 { return }
+        guard let b = statusItem.button else { return }
         let p = popover ?? makePopover()
         popover = p
-        guard let b = item.button else { return }
         Task { await store.load(refresh: false) }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         p.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
         p.contentViewController?.view.window?.makeKey()
-        // Transient popovers only close on outside clicks while Dial is the
-        // active app, which macOS doesn't always grant to menu bar apps.
-        // Watch clicks in every other app and close on any of them.
         outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.close() }
+            Task { @MainActor in self?.closePopover() }
         }
-        // Fetch anything older than the CLI's usage TTL (cheap when fresh).
         Task { await store.load(refresh: true) }
     }
 
-    func close() {
+    func closePopover() {
         popover?.performClose(nil)
         if let m = outsideClicks {
             NSEvent.removeMonitor(m)
@@ -102,7 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.behavior = .transient
         p.animates = true
         p.delegate = self
-        let view = MenuView(store: store, quit: { NSApp.terminate(nil) }, openSettings: {})
+        let view = PopoverView(
+            store: store,
+            quit: { NSApp.terminate(nil) },
+            openManager: { [weak self] sec in self?.showManager(section: sec) }
+        )
         let host = NSHostingController(rootView: view)
         host.sizingOptions = [.preferredContentSize]
         p.contentViewController = host
@@ -115,7 +188,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSEvent.removeMonitor(m)
             outsideClicks = nil
         }
-        // Drop the SwiftUI tree while closed to keep the idle footprint small.
+        // Release the SwiftUI hierarchy while closed to keep idle RAM tiny.
         popover = nil
+    }
+
+    // MARK: Native Manager Window
+
+    func showManager(section: ManagerSection?) {
+        closePopover()
+        if let section { store.managerSection = section }
+        if let w = managerWindow {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let view = ManagerWindowView(store: store)
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = []
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "Dial"
+        w.titleVisibility = .hidden
+        w.toolbarStyle = .unified
+        w.minSize = NSSize(width: 820, height: 500)
+        w.contentViewController = host
+        w.setContentSize(NSSize(width: 980, height: 640))
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.center()
+        w.setFrameAutosaveName("DialManagerWindowV1")
+        managerWindow = w
+
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === managerWindow {
+            // Destroy view tree & return to menu-bar-only accessory to keep RAM tiny.
+            managerWindow?.contentViewController = nil
+            managerWindow = nil
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 }

@@ -1,16 +1,15 @@
 import AppKit
 
-/// The menu bar glyph: a dial with two concentric gauge arcs. The outer arc
-/// is the active Claude account's peak usage, the inner one Codex's; the
-/// centre dot is the knob. Drawn as a template image so it follows the
-/// menu bar's light/dark appearance.
+/// Menu bar template glyph: concentric 270° dial gauge arcs for active
+/// providers. Draws only the arcs of providers the user actually has accounts
+/// for (1, 2, or 3 arcs), keeping the icon razor-sharp in light & dark mode.
 enum StatusIcon {
     static let size = NSSize(width: 18, height: 18)
-    // Gauge sweep: 270°, open at the bottom like a physical dial.
     private static let start: CGFloat = 225
     private static let sweep: CGFloat = 270
 
-    static func image(claude: Double?, codex: Double?, alert: Bool = false) -> NSImage {
+    static func image(values: [Double?], alert: Bool = false) -> NSImage {
+        let activeValues = values.isEmpty ? [nil, nil] : values
         let img = NSImage(size: size, flipped: false) { rect in
             let c = NSPoint(x: rect.midX, y: rect.midY)
             func arc(radius: CGFloat, width: CGFloat, fraction: CGFloat, alpha: CGFloat) {
@@ -22,16 +21,28 @@ enum StatusIcon {
                 NSColor.black.withAlphaComponent(alpha).setStroke()
                 p.stroke()
             }
-            // Tracks
-            arc(radius: 7.6, width: 1.6, fraction: 1, alpha: 0.28)
-            arc(radius: 4.4, width: 1.6, fraction: 1, alpha: 0.28)
-            // Values (a tiny minimum keeps a fresh account visible)
-            if let v = claude { arc(radius: 7.6, width: 1.9, fraction: max(CGFloat(v) / 100, 0.04), alpha: 1) }
-            if let v = codex { arc(radius: 4.4, width: 1.9, fraction: max(CGFloat(v) / 100, 0.04), alpha: 1) }
-            // Knob
-            let r: CGFloat = alert ? 1.9 : 1.4
+
+            let radii: [(CGFloat, CGFloat)]
+            switch activeValues.count {
+            case 1:
+                radii = [(6.8, 2.0)]
+            case 2:
+                radii = [(7.5, 1.65), (4.4, 1.65)]
+            default:
+                radii = [(7.8, 1.35), (5.3, 1.35), (2.9, 1.25)]
+            }
+
+            for (idx, spec) in radii.enumerated() {
+                let (r, w) = spec
+                arc(radius: r, width: w, fraction: 1, alpha: 0.25)
+                if idx < activeValues.count, let v = activeValues[idx] {
+                    arc(radius: r, width: w + 0.2, fraction: max(CGFloat(v) / 100, 0.05), alpha: 1.0)
+                }
+            }
+
+            let knobR: CGFloat = alert ? (activeValues.count >= 3 ? 1.3 : 2.0) : (activeValues.count >= 3 ? 0.9 : 1.35)
             NSColor.black.setFill()
-            NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)).fill()
+            NSBezierPath(ovalIn: NSRect(x: c.x - knobR, y: c.y - knobR, width: knobR * 2, height: knobR * 2)).fill()
             return true
         }
         img.isTemplate = true

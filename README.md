@@ -5,23 +5,39 @@
 <h1 align="center">dial</h1>
 
 <p align="center">
-  Switch <b>Claude</b> and <b>Codex</b> accounts in one keystroke: CLIs, desktop apps and remote machines.<br>
-  See every account's usage limits and reset times in your menu bar.
+  Fast, native account switcher for <b>Claude</b>, <b>Codex</b>, and <b>Google Antigravity</b>.<br>
+  Switch CLIs, desktop apps, and remote VPS hosts in one click — with live usage limits and automatic token keep-alive.
 </p>
 
 <p align="center">
-  <img src="docs/assets/menubar.png" width="356" alt="Dial menu bar popover">
+  <img src="docs/assets/menubar.png" width="424" alt="Dial menu bar popover">
 </p>
 
-If you have more than one Claude or ChatGPT/Codex account (personal, work, team seats), you have probably juggled `/login`, copied `auth.json` files around, and lost track of which account has headroom left. dial stores each login once and switches between them without opening the browser again. It also runs several accounts side by side, keeps a remote dev box on the same account as your laptop, and puts all usage limits in one place.
+## What's new in v1.0
 
-- **Instant switching.** `dial use work` swaps the Claude Code / Codex CLI login (and the Codex app) and can bring that account's desktop window forward. Remote machines follow automatically.
-- **No re-authentication.** Each account logs in once. dial keeps stored logins fresh and folds tokens refreshed by the CLIs back into its vault.
-- **Side by side.** Run several accounts at the same time: separate Claude Desktop and Codex Desktop windows (`dial open`) and isolated CLI sessions (`dial run`).
-- **Remote sync.** When you switch on your Mac, your VPS switches too, so Claude Code Remote Control and Codex sessions there run on the same account. It works over plain `ssh`. Account changes made outside dial (signing in inside Claude Desktop, `codex login`) are followed within seconds.
-- **Usage at a glance.** 5-hour and weekly windows, per-model limits, reset countdowns, credits and limit-reset counts for every account, in the menu bar or terminal.
-- **Small and fast.** A dependency-free Go CLI (≈7 MB) plus a native Swift menu bar app using about 27 MB of RAM. No Electron, no background daemon, no telemetry.
-- **macOS and Linux.** The CLI, remote sync and usage work everywhere. The desktop app features and menu bar are macOS only. On Linux, `dial watch` and a waybar module cover the display.
+Dial v1.0 is a ground-up rebuild focused on **reliability, zero-terminal UX, and multi-account scale**:
+
+- **Native macOS UI (Menu Bar + Manager Window):**
+  - Spacious **424 pt menu bar popover** (`⌥⌘D`) with native provider tabs (`Claude`, `Codex`, `Antigravity`), comfortable card and **compact list** modes for large account lists, instant search (`⌘F`), full keyboard navigation (`↑`/`↓`/`↩`/`⌘↩`/`⌘1–3`/`⌘R`), and unmistakable **Active CLI**, **Desktop window**, and **Health** indicators.
+  - Full native **Management Window** (`NavigationSplitView`, `⌘,`) for Accounts (search, filter, sort, pin, color tags, notes, manual cooldowns, inspector), **Desktop Windows**, **Remotes (VPS)** (per-host account matrix, auto-discovered `~/.ssh/config` hosts, one-click remote install/update), **Health & Activity**, and **Settings**.
+  - **Zero Terminal required for setup:** adding accounts, renewing expired logins, Claude Desktop sign-in, seeding VPS accounts, and installing Dial on a VPS all run inside native SwiftUI sheets with clickable browser links, copyable device codes, live progress, and clean cancellation. (Terminal only opens when you explicitly launch an isolated CLI session, using your preferred terminal: Terminal, iTerm2, Ghostty, Warp, Kitty, or WezTerm.)
+- **Google Antigravity support (`agy` CLI + Antigravity App / IDE):**
+  - Full support for Antigravity's unified and legacy session slots (`gemini / antigravity-unified` + `~/.gemini/antigravity-unified-session`, and `gemini / antigravity`), plus Linux Secret Service and headless file fallback.
+  - Live quota (5-hour and weekly for Gemini and Claude/GPT model groups) via the official unmodified `agy usage --json` CLI — no custom Google HTTP endpoints.
+  - Safe in-place Keychain updates (`-U`) with byte-for-byte read-back verification, plus one-click (or automatic) client reload for `Antigravity.app` and `agy acp` so switching never interrupts an active conversation unexpectedly.
+- **Reliable auth & zero false "login expired":**
+  - Fixed live Claude Keychain write-back after token refresh using strict compare-and-swap on the previous refresh token (so refreshing a live account can no longer leave Claude Code with a revoked token).
+  - Structured auth states: only authoritative terminal rejections from the OAuth token endpoint (`invalid_grant`, `refresh_token_expired`, `refresh_token_reused`, etc.) mark an account **Expired**. Rate limits (429), 5xx, offline errors, and busy-CLI skips never mark an account expired or block switching.
+  - Fixed the exponential backoff timer (no longer resets on skipped polls).
+  - Seeding a VPS, renewing a login, or syncing back a fresher token immediately clears any stale expired verdict (tracked by token fingerprint).
+  - **Proactive keep-alive** runs on launch, on wake from sleep, and every 3 hours (via app timer on macOS and cron on Linux) — refreshing Claude tokens before their ~5-day refresh window and Codex tokens every 3 days, never colliding with running CLI or side-by-side desktop sessions.
+  - **Auto-remove expired accounts after 5 days:** accounts confirmed expired/logged-out get a visible countdown and are automatically pruned after 5 days (configurable in Settings or `dial config prune_expired_days <n>`, `0` to disable). Active accounts and running desktop windows are never pruned.
+- **Reliable active indicator:**
+  - Always reads live credential stores (never stale `state.json`), backed by a 30-day fingerprint cache and historical refresh-token hashes so an expired 8-hour access token never makes your active account disappear.
+  - Watches auth files via `kqueue` **and** polls lightweight macOS Keychain modification timestamps (`SecItemCopyMatching`, zero prompts, <1 ms) every 5 seconds so external `/login`, `codex login`, and `agy login` changes appear automatically.
+  - Monotonic generation guard in the macOS store prevents stale background refreshes from overwriting a newer switch.
+- **Removed per-account Dock launcher icons:**
+  - The fragile per-account `~/Applications/Dial/*.app` Dock icons from v0.3.x have been removed. Installing v1.0 automatically removes any legacy Dock launchers and restores the original Claude and ChatGPT/Codex Dock icons. Use Dial's menu bar (`⌥⌘D`) or Desktop Windows panel to focus/open any account's exact window PID reliably.
 
 ## Install
 
@@ -29,206 +45,76 @@ If you have more than one Claude or ChatGPT/Codex account (personal, work, team 
 curl -fsSL https://raw.githubusercontent.com/medpar/dial/main/scripts/install.sh | bash
 ```
 
-- **macOS:** installs `Dial.app` into `/Applications` (it lives in the menu bar) and links the `dial` command into `~/.local/bin`.
-- **Linux:** installs the `dial` binary into `~/.local/bin` and adds a cron entry that refreshes idle logins every 6 hours.
+- **macOS (14+):** installs `Dial.app` into `/Applications`, cleans up any legacy v0.3.x Dock launchers, and symlinks `dial` into `~/.local/bin`.
+- **Linux:** installs `dial` into `~/.local/bin` and sets up a 3-hourly `dial keepalive` cron entry.
 
-To build from source, you need Go 1.25+, plus Swift 5.10+ (the Xcode command line tools are enough) for the menu bar app:
+To build from source (Go 1.25+ and Swift 5.10+):
 
 ```bash
 git clone https://github.com/medpar/dial && cd dial
-./scripts/build-macos.sh                  # dist/Dial.app + CLI binaries for macOS and Linux
+./scripts/build-macos.sh
 DIAL_FROM=$PWD/dist ./scripts/install.sh
 ```
 
-The app is ad-hoc signed. If Gatekeeper complains, run `xattr -dr com.apple.quarantine /Applications/Dial.app`.
+The macOS app is ad-hoc signed. If Gatekeeper blocks it, run `xattr -dr com.apple.quarantine /Applications/Dial.app`.
 
-## Quick start
+## Quick Start
 
-```bash
-dial import            # bring in the accounts you're logged into right now
-dial add claude        # log in another Claude account (your current login is untouched)
-dial add codex         # …or another Codex account (--device on headless machines)
-dial                   # status of every account
-dial use work          # switch CLI + desktop app (+ remotes) to "work"
-dial claude 2          # shorthand: switch Claude to account #2
-dial best codex        # switch Codex to the account with the most headroom
-```
+1. Open **Dial** from the menu bar (or press **⌥⌘D**).
+2. Click **Import Current** to pull in your active Claude, Codex, and Antigravity logins, or **Add Account** to sign in additional accounts right in your browser.
+3. Click any account to switch, press **⌘↩** (**Use Best**) to jump to the account with the most headroom, or click **Manage** (`⌘,`) to organize accounts, side-by-side windows, and VPS remotes.
 
-Example output:
+## Side-by-Side Windows & CLI Sessions
 
-```text
-◖ CLAUDE
- ● 1 alex@acme.dev   Acme · team · max 5x ⌂app
-     5h session       ████████▏···········  41%  resets in 3h11m (16:46)
-     Weekly           ███▌················  18%  resets in 3d4h (Thu 18:34)
-   2 alex@gmail.com  max 20x
-     5h session       █▍··················   7%  resets in 4h35m (18:10)
-     Weekly · Opus    ████▍···············  22%  resets in 1d5h (Tue 19:34)
+- **Desktop windows:** Open separate **Claude Desktop** and **Codex / ChatGPT** windows concurrently from **Open Window** (or `dial open <account>`). Each window gets its own isolated user-data directory while sharing non-account settings, skills, and MCP config. Focusing targets the exact `NSRunningApplication` PID.
+- **CLI sessions:** `dial run <account>` starts an isolated `claude` or `codex` session (with private credentials and symlinked settings/history) without touching the global active account. Or run `eval "$(dial env <account>)"` in any shell.
 
-◗ CODEX
- ● 1 main        plus ⌂app
-     Weekly           ████████████████████ 100%  resets in 6d3h (Sun 17:34)
-     Limit resets available: 3
-   2 team        team
-     5h session       ██▍·················  12%  resets in 2h05m (15:40)
+## Remote VPS Sync
 
-⇄ vps  ✓ claude → work 3m ago  ✓ codex → main 3m ago
-```
-
-You can refer to an account by its id, label, email, list number (`claude:2`) or a unique prefix.
-
-### Menu bar
-
-Click the dial icon or press **⌥⌘D** anywhere.
-
-- **Switch:** click an account. dial switches its CLI login and desktop app, and syncs your remotes.
-- **Hover actions:** open the account in its own desktop window, or start a Terminal session as that account.
-- **Icon:** the outer arc shows the active Claude account's peak usage and the inner arc the active Codex account's. The knob grows when either passes 90%.
-- **Settings (⋯ menu):** refresh interval, a percentage readout next to the icon, launch at login, and adding accounts.
-
-If the icon is hidden behind the notch, ⌘-drag it further right in the menu bar or use the shortcut.
-
-## Desktop apps
-
-**Codex Desktop** reads the same `~/.codex/auth.json` as the CLI, so `dial use` switches both and restarts the app if it is open.
-
-**Claude Desktop** keeps its own sign-in. dial saves each account's sign-in and gives every account a stable place: one account lives in the main Claude window, the others in windows of their own.
+Add a VPS from **Manage → Remotes (VPS)** (auto-discovers aliases from `~/.ssh/config`) or via CLI:
 
 ```bash
-dial desktop add claude      # sign another account into Claude Desktop; it opens in its own window
-dial use personal --show     # CLI → personal, and bring its window forward (what clicking it in the menu does)
-dial show personal           # just bring its window forward (opens it if closed)
-dial desktop use work        # make work the main window's account (the only command that swaps it)
-```
-
-A switch never moves accounts between windows behind your back. Clicking an account in the menu switches the CLI (and your remotes) and brings that account's own window forward. Swapping which account the main window holds is a separate, explicit action.
-
-**One Dock icon per account.** Several Claude windows all share the same Dock icon, so a pinned Claude icon opens whichever instance macOS saw first. **⋯ → Dock icons → Replace Claude & Codex with one icon per account** (or `dial dock --replace`) creates a small launcher per account in `~/Applications/Dial` and pins them instead. Each looks exactly like the app's own icon and is named after its account ("Claude · work", shown on hover), and always focuses, or opens, that account's window. Add `--monogram` for coloured, lettered icons. `dial dock --restore` (or **Dock icons → Restore the original Claude & Codex icons**) undoes it. dial also starts the main window before any other window, so even the plain Claude icon stays on the main account.
-
-**How sign-in works.** Claude Desktop finishes a sign-in through a `claude://` link that only the window which started it accepts, and macOS delivers that link to just one running Claude window. When several were open, the sign-in often landed in the wrong one and was ignored. `dial desktop add` therefore:
-
-1. briefly closes your Claude windows;
-2. opens a single sign-in window;
-3. saves the new login as soon as you're in;
-4. reopens your windows, with the new account in its own window.
-
-Nothing is logged out. In the menu bar this is **Add account → Claude Desktop account…**, or the person icon on an account that has no Desktop sign-in yet.
-
-**Several accounts at once.** `dial open <account>` starts a separate Claude Desktop or Codex Desktop instance signed in as that account, each with its own data directory.
-
-- dial identifies each window by the login inside it, so the menu always shows which account is in the main window and which are in their own windows.
-- **Codex windows:**
-  - They share your config, skills, rules, memories and plugins.
-  - Each keeps its own thread history and state, so windows never fight over a database or inherit another account's remote-control identity.
-  - Remote (SSH) projects run on the remote host's login. That is the account dial keeps the host on, normally your main account.
-
-## Side-by-side CLI sessions
-
-```bash
-dial run work                  # claude as "work" in this terminal
-dial run codex:team -- exec "fix the tests"
-eval "$(dial env personal)"    # point this shell at an account (sets CLAUDE_CONFIG_DIR / CODEX_HOME)
-```
-
-Each account gets a private config directory and private credentials. Settings, skills, plugins, commands and project history are linked from your normal `~/.claude` / `~/.codex`, so every session feels the same.
-
-## Remote machines
-
-dial keeps a remote host on the same account as your laptop. That matters for Claude Code Remote Control and anything else that has to match the account in your desktop app.
-
-```bash
-# on the remote: install dial (same one-liner), then on your Mac:
-dial remote add vps me@vps            # any ssh destination or ~/.ssh/config alias
-dial remote seed vps --all            # give the remote its own login for each account (one browser click each)
-dial use work                         # …the remote switches with you from now on
+dial remote add vps user@host
+dial remote install vps            # installs Linux binary over SSH + 3h keepalive cron
+dial remote seed vps --all         # mints separate logins for the VPS (browser sign-in)
 dial remote status vps
 ```
 
-**Why seed instead of copying tokens?** Claude and OpenAI rotate refresh tokens, and each one works only once. If two machines share a copy of one login, whichever refreshes second gets logged out.
+Each VPS keeps its own independent OAuth token family per account (via **Set Up / Seed**), so refreshing on your Mac never logs out your VPS. After seeding, switching sends only the account key — no secrets cross the wire.
 
-- `dial remote seed` mints a fresh login for the remote on your Mac (your browser is already signed in) and installs it there. Each machine then refreshes its own tokens independently.
-- After seeding, each switch only tells the remote *which* account to activate. No secrets cross the wire.
-- `--share` copies your existing login instead. That is safe only if you never use the account on both machines at once.
-
-## How it works
+## CLI Reference
 
 ```text
-~/.dial/
-  profiles/<provider>/<id>/   one directory per account: metadata + credentials (0600)
-  desktop/claude/<account>/   parked Claude Desktop sign-ins; doubles as that account's window data dir
-  desktop/codex/<id>/         CODEX_HOME + data dir for Codex windows
-  run/claude/<id>/            CLAUDE_CONFIG_DIR for `dial run`
-  usage.json  state.json  config.json
+dial                                status of every account (cached usage)
+dial status [--refresh|--force]     refresh stale (or all) usage
+dial use <account>                  switch CLI + desktop app (+ auto remotes)
+dial claude|codex|agy <account>     shorthand for use
+dial next|best claude|codex|agy     cycle, or switch to most headroom
+dial reload antigravity [--cli]     restart Antigravity.app & recycle agy acp
+
+dial add claude|codex|agy [--label] [--email] [--sso] [--device]
+dial login <account>                renew a login in the browser
+dial import [live|codex-auth|cps|all]
+dial ls | rename | edit | cooldown | reorder | rm
+dial prune [--days 5] [--dry-run] [--all]
+
+dial run <account> [-- args]        dial env <account>
+dial open <account>                 dial show <account>
+dial desktop [status|add|login|use|where|show|close]
+
+dial remote add|rm|ls|discover|status|install|seed|use|rm-account|sync
+dial usage | watch | waybar | keepalive | follow | doctor | config | completion
 ```
 
-- **One source of truth per account.**
-  - The live CLI location (`~/.codex/auth.json`, or the `Claude Code-credentials` keychain item) only ever holds a copy of the active account.
-  - Before every switch, dial folds that copy back into the vault, keeping whichever is newer.
-  - A login you created with `/login` behind dial's back is imported, never lost.
-- **Identity comes from the credential, not from config files.**
-  - Claude Desktop's built-in Claude Code rewrites `~/.claude.json` from every window with that window's account, so that file can't say whose login the keychain holds.
-  - dial matches the credential's tokens against its saved profiles, or asks the API who owns the access token. That answer is cached until the token expires.
-  - A login it can't identify is left alone.
-- **Never two refreshers.**
-  - dial only refreshes accounts that aren't live anywhere: not in the CLI, not in an open window, not in a running `dial run`.
-  - Refreshes use compare-and-swap and are rate-limited.
-  - `dial keepalive` (6-hourly from the menu bar app on macOS, from cron on Linux) keeps idle logins from expiring.
-- **Claude Desktop sign-ins live in exactly one place.**
-  - A sign-in is a slice of the app's data: cookies, web storage and the encrypted token cache in `config.json`. Your settings, MCP config and sessions stay put.
-  - Switching quits the app, parks the current slice under `~/.dial/desktop/claude/<account>`, moves the target slice in, and relaunches.
-  - A parked directory is a complete user-data dir, so `dial open` runs it as a separate instance.
-- **The keychain is accessed through `/usr/bin/security`.** This is the same tool Claude Code uses, so neither program triggers permission prompts. Secrets go over stdin rather than argv whenever they fit.
-- **Usage comes from the same endpoints the CLIs use** for `/usage` and `/status`:
-  - Claude: `api.anthropic.com/api/oauth/usage`
-  - Codex: `chatgpt.com/backend-api/wham/usage`
-  - Results are cached (2 min by default) and fetched concurrently with jitter; dial backs off on 429.
+Most commands accept `--json`. Long-running commands (`add`, `login`, `desktop add/login`, `remote seed`, `remote install`) accept `--stream-json` for NDJSON progress events.
 
-More detail is in [docs/DESIGN.md](docs/DESIGN.md).
+## Architecture & Security
 
-## Commands
+- **Tiny footprint:** dependency-free Go static CLI + native SwiftUI/AppKit macOS app. No Electron, no resident background daemon, no telemetry. The popover and manager window release their SwiftUI view trees when closed.
+- **Single source of truth:** all vault, token-refresh, switching, and remote logic lives in `dial` under `~/.dial` (dirs `0700`, files `0600`, serialized via `flock`).
+- **Keychain safety:** reads and writes macOS Keychain via `/usr/bin/security` (stdin `-i`, in-place `-U`, byte-for-byte read-back verification) so Claude Code and `agy` keep their ACLs without extra prompts.
 
-```text
-dial                          status of every account (cached usage)
-dial status [--refresh]       … refreshing stale usage first
-dial use <account>            switch the CLI (+ Codex app, + remotes)  [--show] [--cli] [--no-remote]
-dial show <account>           bring an account's desktop window forward (opens it if closed)
-dial claude|codex <account>   shorthand for use
-dial next|best claude|codex   cycle, or pick the account with most headroom
-dial add claude|codex         log in a new account         [--label] [--email] [--sso] [--device]
-dial login <account>          renew an account's login
-dial import [live|codex-auth|cps]
-dial ls | rename <account> <label> [--id] | rm <account>
-dial run <account> [-- args]  dial env <account>    dial open <account>
-dial desktop [add claude | login <account> | use <account> | where <account>]
-dial dock [--pin | --replace | --restore]   per-account Dock icons, or back to the originals
-dial remote add|ls|rm|status|seed|sync
-dial usage [account…]         dial watch            dial waybar
-dial keepalive                dial follow           dial doctor
-dial config [key [value]]
-```
-
-Most commands accept `--json`.
-
-**Migrating:** `dial import codex-auth` reads [codex-auth](https://github.com/loongphy/codex-auth)'s `~/.codex/accounts`. `dial import cps --disable-cps` exports [codex-profile-switcher](https://github.com/4LAU/codex-profile-switcher) profiles through its own CLI, then turns off its token renewal so the two tools never rotate the same tokens.
-
-### Linux status bars
-
-```jsonc
-// waybar
-"custom/dial": { "exec": "dial waybar", "return-type": "json", "interval": 300 }
-```
-
-## Requirements and caveats
-
-- **Platforms:** macOS 14+ for the app. Any Linux or macOS for the CLI.
-- **CLIs:** Claude Code and/or the Codex CLI installed. Claude Code ≥ 2.1.296 is recommended: older versions keep using the previous login in already-open sessions until restarted (dial warns you).
-- **Browser logins:** `dial add` uses the providers' own login flows, which sign in with whatever account your browser is currently using. Switch accounts in the browser first, or use a private window.
-- **Undocumented endpoints:** dial relies on the same internal endpoints and file formats as the official CLIs. Those can change; dial keeps unknown fields intact and fails soft.
-- **Terms of use:** use dial only with accounts you own or are authorised to use, and follow each provider's terms. dial is not affiliated with Anthropic or OpenAI.
-
-## Credits
-
-The following projects helped map the territory: [ai-usagebar](https://github.com/akitaonrails/ai-usagebar), [ai-switcher](https://github.com/hoangpm96/ai-switcher), [claudepot](https://github.com/xiaolai/claudepot-app), [roster](https://github.com/kemalaraz/roster), [codex-profile-switcher](https://github.com/4LAU/codex-profile-switcher) and [codex-auth](https://github.com/loongphy/codex-auth). dial is an independent implementation.
+See [docs/DESIGN.md](docs/DESIGN.md) for deep technical details.
 
 ## License
 

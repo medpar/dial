@@ -1,5 +1,5 @@
-// Package usage defines the provider-neutral usage report and its on-disk
-// cache, so the CLI and the menu bar never hit the APIs more than needed.
+// Package usage defines the provider-neutral usage report, structured auth
+// health states, and the on-disk cache (~/.dial/usage.json).
 package usage
 
 import (
@@ -12,32 +12,52 @@ import (
 	"github.com/medpar/dial/internal/paths"
 )
 
+// AuthState is the authoritative status of a profile's credentials.
+// Only a terminal rejection from the OAuth token endpoint (or missing tokens)
+// produces AuthExpired / AuthLoggedOut; transient errors (429, 5xx, offline,
+// busy CLI) produce AuthError or AuthOK and never block switching.
+type AuthState string
+
+const (
+	AuthUnknown   AuthState = "unknown"
+	AuthOK        AuthState = "ok"
+	AuthExpired   AuthState = "expired"
+	AuthLoggedOut AuthState = "logged_out"
+	AuthError     AuthState = "error"
+)
+
 // Window is one rate-limit window, e.g. the 5-hour session or the week.
 type Window struct {
 	Key           string     `json:"key"`
 	Label         string     `json:"label"`
+	Group         string     `json:"group,omitempty"`
 	UsedPercent   float64    `json:"used_percent"`
 	ResetsAt      *time.Time `json:"resets_at,omitempty"`
 	WindowSeconds int64      `json:"window_seconds,omitempty"`
 }
 
 type Report struct {
-	Provider  string   `json:"provider"`
-	ProfileID string   `json:"profile_id"`
-	Email     string   `json:"email,omitempty"`
-	Plan      string   `json:"plan,omitempty"`
-	Windows   []Window `json:"windows"`
-	// Extra holds provider-specific lines such as credits or overage.
+	Provider  string    `json:"provider"`
+	ProfileID string    `json:"profile_id"`
+	Email     string    `json:"email,omitempty"`
+	Plan      string    `json:"plan,omitempty"`
+	AuthState AuthState `json:"auth_state,omitempty"`
+	// TokenFP is the fingerprint of the refresh token (or credential) this report
+	// was evaluated against, so a refreshed/re-logged-in token never inherits a
+	// stale "expired" verdict.
+	TokenFP      string    `json:"token_fp,omitempty"`
+	Windows      []Window  `json:"windows"`
 	Extra        []Extra   `json:"extra,omitempty"`
 	LimitReached bool      `json:"limit_reached,omitempty"`
 	FetchedAt    time.Time `json:"fetched_at"`
 	Error        string    `json:"error,omitempty"`
-	// Stale marks a cached report returned because a refresh failed.
-	Stale bool `json:"stale,omitempty"`
-	// RetryAfter is set after a 429 so nothing polls before it.
+	Stale        bool      `json:"stale,omitempty"`
+	// RetryAfter pauses usage polling after an HTTP 429.
 	RetryAfter *time.Time `json:"retry_after,omitempty"`
-	// RefreshTriedAt records a failed token refresh to rate-limit retries.
-	RefreshTriedAt *time.Time `json:"refresh_tried_at,omitempty"`
+	// RefreshBackoffUntil pauses token refresh retries after a transient failure,
+	// without resetting on skipped polls.
+	RefreshBackoffUntil *time.Time `json:"refresh_backoff_until,omitempty"`
+	RefreshFailures     int        `json:"refresh_failures,omitempty"`
 }
 
 type Extra struct {
@@ -54,6 +74,18 @@ func (r Report) Max() float64 {
 		}
 	}
 	return m
+}
+
+// IsExpiredFor reports whether this cached report authoritatively marks the
+// given token fingerprint as expired.
+func (r Report) IsExpiredFor(tokenFP string) bool {
+	if r.AuthState != AuthExpired {
+		return false
+	}
+	if r.TokenFP != "" && tokenFP != "" && r.TokenFP != tokenFP {
+		return false
+	}
+	return true
 }
 
 // WindowLabel names a window from its length.

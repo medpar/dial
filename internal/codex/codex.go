@@ -29,7 +29,7 @@ const (
 	ClientID   = "app_EMoamEEZ73f0CkXaXp7hrann"
 	AuthFile   = "auth.json"
 	authClaim  = "https://api.openai.com/auth"
-	userAgent  = "codex_cli_rs/0.160.0 (dial)"
+	userAgent  = "codex_cli_rs/0.171.0 (dial)"
 	refreshAge = 8 * 24 * time.Hour
 )
 
@@ -248,7 +248,7 @@ func FetchUsage(ctx context.Context, a *Auth) (usage.Report, error) {
 	if err := httpx.Do(ctx, "GET", UsageURL, h, nil, &r); err != nil {
 		return usage.Report{}, err
 	}
-	rep := usage.Report{Provider: "codex", Email: r.Email, Plan: r.PlanType, FetchedAt: time.Now().UTC()}
+	rep := usage.Report{Provider: "codex", Email: r.Email, Plan: r.PlanType, AuthState: usage.AuthOK, FetchedAt: time.Now().UTC(), Windows: []usage.Window{}}
 	add := func(w *window, prefix string) {
 		if w == nil {
 			return

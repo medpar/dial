@@ -216,7 +216,7 @@ func TestApplyRefusesExpiredLogin(t *testing.T) {
 	c := newTestCore(t)
 	p, _, _ := c.ImportCodexAuth(codexAuth("u1", "a1", "x@y.z", "r1", time.Now()), "w", "test", "")
 	cache := usage.LoadCache()
-	cache.Put("codex:"+p.ID, usage.Report{FetchedAt: time.Now(), Error: "login expired; run `dial login codex:w`"})
+	cache.Put("codex:"+p.ID, usage.Report{FetchedAt: time.Now(), AuthState: usage.AuthExpired, TokenFP: c.ProfileTokenFP(p), Error: "Session expired"})
 	cache.Save()
 	resp := c.Apply(context.Background(), ApplyRequest{Provider: vault.Codex, Key: p.Key(), Label: "w", Activate: true})
 	if resp.OK || !resp.Missing || !strings.Contains(resp.Message, "expired") {

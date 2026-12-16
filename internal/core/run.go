@@ -53,6 +53,8 @@ func (c *Core) instanceRunning(p vault.Profile) bool {
 		return c.codexHomeBusy(p)
 	case vault.Claude:
 		return pidAlive(filepath.Join(ClaudeRunDir(p.ID), ".dial.pid"))
+	case vault.Antigravity:
+		return false
 	}
 	return false
 }
@@ -132,6 +134,8 @@ func (c *Core) Run(ctx context.Context, p vault.Profile, args []string) (int, er
 		envKey = "CODEX_HOME"
 		home, err = c.prepareCodexHome(p)
 		pidFile = filepath.Join(home, ".dial.pid")
+	case vault.Antigravity:
+		return 1, errors.New("agy uses a single unified session; run `dial use agy:" + p.ID + "` then `agy`")
 	default:
 		return 1, errors.New("unknown provider")
 	}
@@ -225,7 +229,7 @@ func FindBinary(name string) (string, error) {
 		filepath.Join(home, ".claude", "local"),
 		filepath.Join(home, ".npm-global", "bin"),
 		filepath.Join(home, ".bun", "bin"),
-		"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+		"/opt/homebrew/bin", "/usr/local/bin", "/snap/bin", "/usr/bin",
 	} {
 		p := filepath.Join(dir, name)
 		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {

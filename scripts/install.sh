@@ -22,7 +22,7 @@ esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-fetch() { # asset -> path
+fetch() {
   local asset="$1" out="$tmp/$1"
   if [ -n "${DIAL_FROM:-}" ]; then
     cp -R "$DIAL_FROM/$asset" "$out"
@@ -48,22 +48,32 @@ if [ "$OS" = Darwin ]; then
     src="$tmp/app/Dial.app"
   fi
   pkill -f "Dial.app/Contents/MacOS/Dial" 2>/dev/null || true
+  sleep 0.3
   rm -rf "$dest/Dial.app"
   ditto "$src" "$dest/Dial.app"
   xattr -dr com.apple.quarantine "$dest/Dial.app" 2>/dev/null || true
   ln -sf "$dest/Dial.app/Contents/Helpers/dial" "$BIN_DIR/dial"
+  # Remove deprecated per-account Dock launchers from v0.3.x if present.
+  if [ -d "$HOME/Applications/Dial" ]; then
+    "$dest/Dial.app/Contents/MacOS/Dial" --cleanup-dock 2>/dev/null || true
+    echo "✓ Cleaned up legacy per-account Dock icons and restored originals"
+  fi
   open -a "$dest/Dial.app"
   echo "✓ Dial.app installed in $dest (menu bar), dial → $BIN_DIR/dial"
 else
   bin="$(fetch "dial-linux-$ARCH")"
-  install -m 755 "$bin" "$BIN_DIR/dial"
+  install -m 755 "$bin" "$BIN_DIR/dial.tmp"
+  mv -f "$BIN_DIR/dial.tmp" "$BIN_DIR/dial"
   echo "✓ dial installed to $BIN_DIR/dial"
   if [ -z "${DIAL_NO_CRON:-}" ] && command -v crontab >/dev/null 2>&1; then
-    line="17 */6 * * * $BIN_DIR/dial keepalive >/dev/null 2>&1"
-    if ! crontab -l 2>/dev/null | grep -q "dial keepalive"; then
-      { crontab -l 2>/dev/null || true; echo "$line"; } | crontab -
-      echo "✓ keepalive cron added (refreshes idle logins every 6h)"
+    cur="$(crontab -l 2>/dev/null | grep -v 'dial keepalive' || true)"
+    line="17 */3 * * * $BIN_DIR/dial keepalive >/dev/null 2>&1"
+    if [ -n "$cur" ]; then
+      printf '%s\n%s\n' "$cur" "$line" | crontab -
+    else
+      printf '%s\n' "$line" | crontab -
     fi
+    echo "✓ keepalive cron configured (every 3h; also prunes expired accounts after 5 days)"
   fi
 fi
 
@@ -71,4 +81,3 @@ case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "! add $BIN_DIR to your PATH" ;;
 esac
-echo "Next: dial import   # bring in the accounts you're logged into"

@@ -1,8 +1,8 @@
 import Carbon
 import Foundation
 
-/// A single global shortcut via Carbon's RegisterEventHotKey, which needs
-/// no Accessibility permission.
+/// Registers a single global shortcut via Carbon's RegisterEventHotKey
+/// (requires no Accessibility permission).
 final class HotKey {
     private var ref: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -22,7 +22,7 @@ final class HotKey {
             return noErr
         }, 1, &spec, nil, &handler)
         guard status == noErr else { return nil }
-        let hkID = EventHotKeyID(signature: OSType(0x6469616C), id: id) // 'dial'
+        let hkID = EventHotKeyID(signature: OSType(0x6469616C), id: id)
         guard RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
         HotKey.instances[id] = self
     }

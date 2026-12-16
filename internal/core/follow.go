@@ -4,28 +4,45 @@ import (
 	"context"
 	"time"
 
+	"github.com/medpar/dial/internal/antigravity"
+	"github.com/medpar/dial/internal/claude"
 	"github.com/medpar/dial/internal/desktop"
 	"github.com/medpar/dial/internal/paths"
 	"github.com/medpar/dial/internal/state"
 	"github.com/medpar/dial/internal/vault"
 )
 
-// FollowExternalChanges notices account changes made outside dial — a
-// `/login` in the CLI, `codex login`, or signing in to another account
-// inside Claude Desktop — records them and makes auto remotes follow.
-// It is cheap when nothing changed (a few small file reads).
+// FollowExternalChanges detects account changes made outside dial (e.g.
+// `/login`, `codex login`, `agy login`, or signing in inside Claude Desktop),
+// folds newer tokens back into the vault, records them, and notifies auto remotes.
 func (c *Core) FollowExternalChanges(ctx context.Context) []state.SyncResult {
+	if c.Config.AutoImportExternal {
+		if l, err := c.Lock(); err == nil {
+			c.SyncBackClaude(ctx, claude.DefaultTarget())
+			c.SyncBackCodex(paths.CodexHome())
+			c.SyncBackAntigravity(antigravity.DefaultTarget())
+			l.Release()
+		}
+	}
 	s := state.Load()
+	stateChanged := false
 	var changed []vault.Profile
 	for _, prov := range vault.Providers {
-		id := c.ActiveID(prov)
-		if id == "" || s.Active[string(prov)] == id {
+		probe := c.ProbeLive(ctx, prov, false)
+		if probe.State != "active" || probe.ProfileID == "" {
 			continue
 		}
-		s.Active[string(prov)] = id
+		if s.Active[string(prov)] == probe.ProfileID {
+			continue
+		}
+		prev := s.Active[string(prov)]
+		s.Active[string(prov)] = probe.ProfileID
 		s.Switched[string(prov)] = time.Now().UTC()
-		if p, err := c.Vault.Get(prov, id); err == nil {
-			changed = append(changed, p)
+		stateChanged = true
+		if prev != "" {
+			if p, err := c.Vault.Get(prov, probe.ProfileID); err == nil {
+				changed = append(changed, p)
+			}
 		}
 	}
 	if paths.IsMac() && desktop.Claude.Installed() {
@@ -34,8 +51,7 @@ func (c *Core) FollowExternalChanges(ctx context.Context) []state.SyncResult {
 			first := s.Active["claude-desktop"] == ""
 			s.Active["claude-desktop"] = cur.AccountUUID
 			s.Switched["claude-desktop"] = time.Now().UTC()
-			// The desktop account is what the user is looking at, so it
-			// wins over a CLI change seen in the same pass.
+			stateChanged = true
 			if p, ok := c.claudeProfileForAccount(cur.AccountUUID); ok && !first {
 				for i := range changed {
 					if changed[i].Provider == vault.Claude {
@@ -47,10 +63,12 @@ func (c *Core) FollowExternalChanges(ctx context.Context) []state.SyncResult {
 			}
 		}
 	}
+	if stateChanged {
+		_ = state.Save(s)
+	}
 	if len(changed) == 0 {
 		return nil
 	}
-	_ = state.Save(s)
 	var results []state.SyncResult
 	for _, p := range changed {
 		results = append(results, c.SyncRemotes(ctx, p)...)

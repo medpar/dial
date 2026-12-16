@@ -40,7 +40,7 @@ var (
 const (
 	ClientID   = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 	BetaHeader = "oauth-2025-04-20"
-	userAgent  = "claude-cli/2.1.274 (external, cli)"
+	userAgent  = "claude-cli/2.1.345 (external, cli)"
 
 	CredsFile   = "credentials.json" // in a dial profile dir
 	AccountFile = "account.json"     // oauthAccount snapshot
@@ -232,6 +232,9 @@ func (t Target) WriteOAuth(o *OAuth) error {
 	if err != nil {
 		return err
 	}
+	if o != nil && o.HasLogin() {
+		delete(o.Raw, "loginEnded")
+	}
 	store["claudeAiOauth"] = o.JSON()
 	return t.writeStore(store)
 }
@@ -330,6 +333,7 @@ func Refresh(ctx context.Context, o *OAuth) error {
 	if resp.Scope != "" {
 		o.set("scopes", strings.Fields(resp.Scope))
 	}
+	delete(o.Raw, "loginEnded")
 	return nil
 }
 
@@ -402,10 +406,13 @@ func FetchUsage(ctx context.Context, o *OAuth) (usage.Report, error) {
 	if err := httpx.Do(ctx, "GET", UsageURL, authHeaders(o), nil, &raw); err != nil {
 		return usage.Report{}, err
 	}
-	rep := usage.Report{Provider: "claude", Plan: o.Subscription(), FetchedAt: time.Now().UTC()}
+	rep := usage.Report{Provider: "claude", Plan: o.Subscription(), AuthState: usage.AuthOK, FetchedAt: time.Now().UTC(), Windows: []usage.Window{}}
 	rep.Windows = parseLimits(raw["limits"])
 	if len(rep.Windows) == 0 {
 		rep.Windows = parseLegacyWindows(raw)
+	}
+	if rep.Windows == nil {
+		rep.Windows = []usage.Window{}
 	}
 	for _, w := range rep.Windows {
 		if w.UsedPercent >= 100 {

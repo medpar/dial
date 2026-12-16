@@ -54,6 +54,15 @@ var Codex = App{
 	Override: "DIAL_CODEX_DESKTOP_DATA",
 }
 
+var Antigravity = App{
+	Name:     "Antigravity",
+	BundleID: "com.google.antigravity",
+	Bundles:  []string{"Antigravity.app"},
+	Exec:     "Antigravity",
+	DataDir:  paths.AntigravityDesktopData,
+	Override: "DIAL_ANTIGRAVITY_DESKTOP_DATA",
+}
+
 // Path finds the installed bundle.
 func (a App) Path() (string, error) {
 	for _, root := range []string{"/Applications", filepath.Join(paths.Home(), "Applications")} {
@@ -284,6 +293,14 @@ func (a App) Launch(dataDir string, env map[string]string) error {
 		args = append(args, "--args", "--user-data-dir="+dataDir)
 	}
 	cmd := exec.Command("/usr/bin/open", args...)
+	var cleanEnv []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "ELECTRON_RUN_AS_NODE=") {
+			continue
+		}
+		cleanEnv = append(cleanEnv, kv)
+	}
+	cmd.Env = cleanEnv
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("open %s: %v %s", a.Name, err, strings.TrimSpace(string(out)))
 	}

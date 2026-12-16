@@ -1,13 +1,16 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/medpar/dial/internal/antigravity"
 	"github.com/medpar/dial/internal/codex"
 	"github.com/medpar/dial/internal/desktop"
 	"github.com/medpar/dial/internal/fsutil"
@@ -24,15 +27,19 @@ type DesktopAccount struct {
 	AccountUUID string `json:"account_uuid"`
 	ProfileID   string `json:"profile_id,omitempty"`
 	Label       string `json:"label"`
-	Live        bool   `json:"live"`   // signed in to the main window
-	Window      bool   `json:"window"` // running in its own window
-	Saved       bool   `json:"saved"`  // a saved login exists (not running)
+	Live        bool   `json:"live"`          // signed in to the main window
+	Running     bool   `json:"running"`       // process is currently running
+	PID         int    `json:"pid,omitempty"` // running PID if active
+	Window      bool   `json:"window"`        // running in its own window
+	Saved       bool   `json:"saved"`         // a saved login exists (not running)
 }
 
 type DesktopStatus struct {
-	Installed bool             `json:"installed"`
-	Running   bool             `json:"running"`
-	Accounts  []DesktopAccount `json:"accounts,omitempty"`
+	Installed     bool             `json:"installed"`
+	Running       bool             `json:"running"`
+	PendingReload bool             `json:"pending_reload,omitempty"`
+	Busy          bool             `json:"busy,omitempty"`
+	Accounts      []DesktopAccount `json:"accounts,omitempty"`
 	// Windows lists Codex profiles running in their own window.
 	Windows []string `json:"windows,omitempty"`
 }
@@ -136,9 +143,9 @@ func (c *Core) ClaudeDesktopStatus() DesktopStatus {
 		uuid := v.accounts[filepath.Clean(in.Dir)]
 		if in.Default {
 			st.Running = true
-			add(uuid, func(a *DesktopAccount) { a.Live = true })
+			add(uuid, func(a *DesktopAccount) { a.Live = true; a.Running = true; a.PID = in.PID })
 		} else {
-			add(uuid, func(a *DesktopAccount) { a.Window = true })
+			add(uuid, func(a *DesktopAccount) { a.Window = true; a.Running = true; a.PID = in.PID })
 		}
 	}
 	if !st.Running {
@@ -148,7 +155,11 @@ func (c *Core) ClaudeDesktopStatus() DesktopStatus {
 	}
 	for _, a := range desktop.ParkedClaude() {
 		if a.LoggedIn && !v.isBusy(a.Dir) {
-			add(a.AccountUUID, func(d *DesktopAccount) { d.Saved = true })
+			add(a.AccountUUID, func(d *DesktopAccount) {
+				if !d.Live && !d.Window {
+					d.Saved = true
+				}
+			})
 		}
 	}
 	return st
@@ -219,10 +230,11 @@ func (c *Core) switchClaudeDesktopAccount(target, label string) error {
 
 // SigninOptions tune AddClaudeDesktop.
 type SigninOptions struct {
-	Expect   string        // account uuid the user should sign in as (renewals)
-	NoWindow bool          // don't open the new account in its own window
-	Timeout  time.Duration // how long to wait for the sign-in
-	Progress func(string)  // status lines for the caller
+	Ctx      context.Context // optional cancellation context
+	Expect   string          // account uuid the user should sign in as (renewals)
+	NoWindow bool            // don't open the new account in its own window
+	Timeout  time.Duration   // how long to wait for the sign-in
+	Progress func(string)    // status lines for the caller
 }
 
 // AddClaudeDesktop signs a new account into Claude Desktop.
@@ -275,7 +287,7 @@ func (c *Core) AddClaudeDesktop(opt SigninOptions) (DesktopAccount, error) {
 		return DesktopAccount{}, err
 	}
 	say("Sign in with the account to add in the Claude window that just opened.")
-	acct, err := waitForSignin(app, dir, opt.Timeout)
+	acct, err := waitForSignin(opt.Ctx, app, dir, opt.Timeout)
 	if err == nil {
 		say("Signed in. Saving the login…")
 		// Give the app a moment to persist cookies and tokens, then quit it.
@@ -333,13 +345,19 @@ func (c *Core) AddClaudeDesktop(opt SigninOptions) (DesktopAccount, error) {
 }
 
 // waitForSignin polls dir until a login is present and stable, the window
-// is closed, or timeout passes.
-func waitForSignin(app desktop.App, dir string, timeout time.Duration) (desktop.DesktopAccount, error) {
+// is closed, ctx is cancelled, or timeout passes.
+func waitForSignin(ctx context.Context, app desktop.App, dir string, timeout time.Duration) (desktop.DesktopAccount, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	deadline := time.Now().Add(timeout)
 	started := false
 	var last string
 	stable := 0
 	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return desktop.DesktopAccount{}, errors.New("sign-in cancelled")
+		}
 		running := app.Running(dir)
 		if running {
 			started = true
@@ -358,7 +376,11 @@ func waitForSignin(app desktop.App, dir string, timeout time.Duration) (desktop.
 		if a.LoggedIn {
 			last = a.AccountUUID
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			return desktop.DesktopAccount{}, errors.New("sign-in cancelled")
+		case <-time.After(time.Second):
+		}
 	}
 	return desktop.DesktopAccount{}, errors.New("timed out waiting for the sign-in")
 }
@@ -382,21 +404,6 @@ func launchInOrder(app desktop.App, dirs []string) {
 	}
 }
 
-// ensureMainFirst starts the signed-in main window before another window
-// opens, when it isn't running yet.
-func (c *Core) ensureMainFirst(app desktop.App) {
-	if !c.Config.DesktopMainFirst || app.Overridden() {
-		return
-	}
-	main := app.DataDir()
-	if app.Running(main) || !desktop.ClaudeAccountIn(main).LoggedIn {
-		return
-	}
-	if app.Launch(main, nil) == nil {
-		app.WaitRunning(main, 20*time.Second)
-	}
-}
-
 // OpenClaudeWindow runs p's Claude Desktop login in its own window.
 func (c *Core) OpenClaudeWindow(p vault.Profile) error {
 	app := desktop.Claude
@@ -405,19 +412,15 @@ func (c *Core) OpenClaudeWindow(p vault.Profile) error {
 	}
 	v := c.reconcileClaude()
 	if in, ok := v.runningWith(p.AccountID); ok {
-		if in.Default {
-			return fmt.Errorf("%s is the main Claude window's account; switch the main window to another account first", p.Display())
-		}
 		return desktop.Activate(in.PID)
 	}
 	if cur := desktop.ClaudeAccountIn(app.DataDir()); cur.LoggedIn && cur.AccountUUID == p.AccountID {
-		return fmt.Errorf("%s is the main Claude window's account; switch the main window to another account first", p.Display())
+		return app.Launch(app.DataDir(), nil)
 	}
 	home := desktop.ClaudeHome(p.AccountID)
 	if !desktop.ClaudeAccountIn(home).LoggedIn {
-		return fmt.Errorf("no saved Claude Desktop login for %s yet: run `dial desktop add claude` and sign in as %s", p.Display(), p.Display())
+		return fmt.Errorf("no saved Claude Desktop login for %s yet; add it from Dial first", p.Display())
 	}
-	c.ensureMainFirst(app)
 	return app.Launch(home, nil)
 }
 
@@ -477,8 +480,46 @@ func (c *Core) WhereDesktop(p vault.Profile) Where {
 		if a, err := c.LoadCodex(p); err == nil && a.HasLogin() {
 			w.Kind, w.Dir = "saved", data
 		}
+	case vault.Antigravity:
+		app := desktop.Antigravity
+		if !app.Installed() {
+			return w
+		}
+		if c.ActiveID(vault.Antigravity) == p.ID {
+			w.Kind, w.Dir = "main", app.DataDir()
+			if pid := app.PID(app.DataDir()); pid > 0 {
+				w.Running, w.PID = true, pid
+			}
+		}
 	}
 	return w
+}
+
+// FocusDesktop brings p's desktop window forward if it is already running.
+func (c *Core) FocusDesktop(p vault.Profile) (bool, error) {
+	w := c.WhereDesktop(p)
+	if !w.Running || w.PID <= 0 {
+		return false, nil
+	}
+	return true, desktop.Activate(w.PID)
+}
+
+// CloseDesktop gracefully quits p's running desktop instance (without touching
+// other accounts' windows).
+func (c *Core) CloseDesktop(p vault.Profile) error {
+	w := c.WhereDesktop(p)
+	if !w.Running {
+		return nil
+	}
+	switch p.Provider {
+	case vault.Claude:
+		return desktop.Claude.Quit(w.Dir, quitTimeout)
+	case vault.Codex:
+		return desktop.Codex.Quit(w.Dir, quitTimeout)
+	case vault.Antigravity:
+		return desktop.Antigravity.Quit(w.Dir, quitTimeout)
+	}
+	return nil
 }
 
 // ShowDesktop brings p's desktop app forward without changing which account
@@ -500,6 +541,9 @@ func (c *Core) ShowDesktop(p vault.Profile) (Where, error) {
 		return w, c.OpenClaudeWindow(p)
 	case w.Kind == "saved" && p.Provider == vault.Codex:
 		return w, c.OpenCodexWindow(p)
+	case w.Kind == "main" && p.Provider == vault.Antigravity:
+		err := desktop.Antigravity.Launch(desktop.Antigravity.DataDir(), nil)
+		return w, err
 	}
 	return w, fmt.Errorf("no desktop sign-in for %s yet", p.Display())
 }
@@ -620,4 +664,105 @@ func (c *Core) OpenCodexWindow(p vault.Profile) error {
 		"CODEX_HOME":                    home,
 		"CODEX_ELECTRON_USER_DATA_PATH": data,
 	})
+}
+
+// ------------------------------------------------------------ Antigravity
+
+// AntigravityBusy reports whether an Antigravity conversation appears to be
+// actively writing a turn (within the last 15 seconds).
+func AntigravityBusy() bool {
+	cutoff := 15 * time.Second
+	for _, p := range []string{
+		filepath.Join(paths.AntigravityAppDir(), "agyhub_summaries_proto.pb"),
+		filepath.Join(paths.AntigravityAppDir(), "conversation_summaries.db-wal"),
+	} {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) < cutoff {
+			return true
+		}
+	}
+	return false
+}
+
+// AntigravityDesktopStatus reports whether Antigravity.app is installed/running
+// and whether a switch happened while it was open (PendingReload).
+func (c *Core) AntigravityDesktopStatus() DesktopStatus {
+	app := desktop.Antigravity
+	st := DesktopStatus{Installed: app.Installed()}
+	if !st.Installed {
+		return st
+	}
+	st.Running = app.Running(app.DataDir())
+	st.Busy = st.Running && AntigravityBusy()
+	s := state.Load()
+	if _, ok := s.PendingReload["antigravity"]; ok && st.Running {
+		st.PendingReload = true
+	}
+	return st
+}
+
+// ReloadResult summarizes an Antigravity client reload.
+type ReloadResult struct {
+	OK               bool   `json:"ok"`
+	DesktopRestarted bool   `json:"desktop_restarted,omitempty"`
+	StoppedACP       int    `json:"stopped_acp,omitempty"`
+	StoppedCLI       int    `json:"stopped_cli,omitempty"`
+	Message          string `json:"message,omitempty"`
+}
+
+// ReloadAntigravity recycles running agy ACP servers, optionally restarts
+// Antigravity.app, and re-verifies the active Keychain credential after exit so
+// a shutting-down process cannot overwrite the newly switched account.
+func (c *Core) ReloadAntigravity(includeCLI bool) ReloadResult {
+	res := ReloadResult{OK: true}
+	t := antigravity.DefaultTarget()
+	expected, _ := t.Read()
+
+	// Recycle idle/stale `agy acp` servers (and terminal `agy` if requested).
+	for _, ap := range procs.AgyProcs(procs.List()) {
+		if ap.Kind == "acp" {
+			if syscall.Kill(ap.PID, syscall.SIGTERM) == nil {
+				res.StoppedACP++
+			}
+		} else if includeCLI {
+			if syscall.Kill(ap.PID, syscall.SIGTERM) == nil {
+				res.StoppedCLI++
+			}
+		}
+	}
+
+	app := desktop.Antigravity
+	if paths.IsMac() && app.Installed() && app.Running(app.DataDir()) {
+		if err := app.Quit(app.DataDir(), quitTimeout); err != nil {
+			res.OK = false
+			res.Message = err.Error()
+			return res
+		}
+		time.Sleep(500 * time.Millisecond)
+		// Re-verify the keychain wasn't reverted by the exiting app/hub.
+		if expected != nil && expected.HasLogin() {
+			if got, err := t.Read(); err != nil || !got.Equal(expected) {
+				_ = t.Write(expected)
+			}
+		}
+		if err := app.Launch(app.DataDir(), nil); err != nil {
+			res.OK = false
+			res.Message = err.Error()
+			return res
+		}
+		res.DesktopRestarted = true
+	} else if expected != nil && expected.HasLogin() && (res.StoppedACP > 0 || res.StoppedCLI > 0) {
+		time.Sleep(300 * time.Millisecond)
+		if got, err := t.Read(); err != nil || !got.Equal(expected) {
+			_ = t.Write(expected)
+		}
+	}
+
+	_ = state.Update(func(s *state.State) {
+		delete(s.PendingReload, "antigravity")
+	})
+	state.LogEvent(state.Event{
+		At: time.Now().UTC(), Kind: "reload", Provider: "antigravity", OK: true,
+		Message: "Reloaded Antigravity clients",
+	})
+	return res
 }

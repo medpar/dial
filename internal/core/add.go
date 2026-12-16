@@ -4,28 +4,32 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/medpar/dial/internal/antigravity"
 	"github.com/medpar/dial/internal/claude"
 	"github.com/medpar/dial/internal/codex"
 	"github.com/medpar/dial/internal/keychain"
 	"github.com/medpar/dial/internal/paths"
+	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/stream"
 	"github.com/medpar/dial/internal/vault"
 )
 
 // LoginOptions tune an isolated browser login.
 type LoginOptions struct {
-	Email  string // Claude: prefill the login page
-	SSO    bool   // Claude: force SSO
-	Device bool   // Codex: device-code flow (headless machines)
+	Email     string          // Claude: prefill the login page
+	SSO       bool            // Claude: force SSO
+	Device    bool            // Codex: device-code flow (headless machines)
+	NoBrowser bool            // Antigravity: print URL & read code from stdin
+	Emitter   *stream.Emitter // When non-nil, stream structured events (no Terminal popup)
 }
 
-// isolatedLogin runs the provider's own login command in a throwaway home,
-// so the current login is untouched, and returns that home.
-func isolatedLogin(p vault.Provider, opt LoginOptions) (dir string, cleanup func(), err error) {
+// isolatedLogin runs the provider's own login command in a throwaway home so
+// the current login is never disturbed, returning that throwaway directory.
+func isolatedLogin(ctx context.Context, p vault.Provider, opt LoginOptions) (dir string, cleanup func(), err error) {
 	root := filepath.Join(paths.DialHome(), "tmp")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", nil, err
@@ -43,7 +47,18 @@ func isolatedLogin(p vault.Provider, opt LoginOptions) (dir string, cleanup func
 	}
 	var bin string
 	var args []string
-	env := os.Environ()
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME", "ELECTRON_RUN_AS_NODE":
+			continue
+		}
+		if p == vault.Antigravity && (k == "HOME" || k == "XDG_CONFIG_HOME" || k == "XDG_CACHE_HOME" || k == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" || k == "GEMINI_API_KEY" || k == "GOOGLE_API_KEY") {
+			continue
+		}
+		env = append(env, kv)
+	}
 	switch p {
 	case vault.Claude:
 		bin = "claude"
@@ -62,24 +77,51 @@ func isolatedLogin(p vault.Provider, opt LoginOptions) (dir string, cleanup func
 			args = append(args, "--device-auth")
 		}
 		env = append(env, "CODEX_HOME="+dir)
+	case vault.Antigravity:
+		bin = "agy"
+		args = []string{"login"}
+		if opt.NoBrowser {
+			args = append(args, "--no-browser")
+		}
+		// Force file storage under throwaway HOME so the real macOS Keychain
+		// and running Antigravity.app are never touched during sign-in.
+		env = append(env,
+			"HOME="+dir,
+			"XDG_CONFIG_HOME="+filepath.Join(dir, ".config"),
+			"XDG_CACHE_HOME="+filepath.Join(dir, ".cache"),
+			"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
+			"AGY_CLI_DISABLE_AUTO_UPDATE=1",
+		)
+	default:
+		cleanup()
+		return "", nil, fmt.Errorf("unknown provider %q", p)
 	}
 	path, err := FindBinary(bin)
 	if err != nil {
 		cleanup()
 		return "", nil, err
 	}
-	cmd := exec.Command(path, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = env
-	if err := cmd.Run(); err != nil {
+	opt.Emitter.Status(fmt.Sprintf("Opening %s sign-in in your browser…", p.DisplayName()))
+	err = stream.Run(ctx, stream.RunOptions{
+		Path:        path,
+		Args:        args,
+		Env:         env,
+		UsePTY:      opt.Emitter != nil,
+		Interactive: opt.Emitter == nil,
+		Emitter:     opt.Emitter,
+	})
+	if err != nil {
 		cleanup()
+		if ctx.Err() != nil {
+			return "", nil, fmt.Errorf("sign-in cancelled")
+		}
 		return "", nil, fmt.Errorf("%s login failed: %w", bin, err)
 	}
 	return dir, cleanup, nil
 }
 
 // cleanStaleLogins removes throwaway homes (and their keychain items) left
-// behind by logins that were interrupted more than an hour ago.
+// behind by interrupted logins older than an hour.
 func cleanStaleLogins(root string) {
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
@@ -98,32 +140,58 @@ func cleanStaleLogins(root string) {
 	}
 }
 
-// Add logs in a new account without disturbing the current one and stores
-// it. If the account already exists its login is replaced by the new one.
+// Add logs in a new account without disturbing the current one and stores it.
+// If the account already exists its login is replaced by the new token family.
 func (c *Core) Add(ctx context.Context, p vault.Provider, label string, opt LoginOptions) (vault.Profile, bool, error) {
-	dir, cleanup, err := isolatedLogin(p, opt)
+	dir, cleanup, err := isolatedLogin(ctx, p, opt)
 	if err != nil {
 		return vault.Profile{}, false, err
 	}
 	defer cleanup()
+	opt.Emitter.Status("Saving credentials to Dial vault…")
 	l, err := c.Lock()
 	if err != nil {
 		return vault.Profile{}, false, err
 	}
 	defer l.Release()
+	var prof vault.Profile
+	var created bool
 	switch p {
 	case vault.Claude:
-		return c.importFreshClaude(ctx, claude.DirTarget(dir), label)
-	default:
-		a, err := codex.Load(filepath.Join(dir, codex.AuthFile))
+		prof, created, err = c.importFreshClaude(ctx, claude.DirTarget(dir), label)
+	case vault.Codex:
+		var a *codex.Auth
+		a, err = codex.Load(filepath.Join(dir, codex.AuthFile))
 		if err != nil {
 			return vault.Profile{}, false, fmt.Errorf("codex login wrote no auth.json: %w", err)
 		}
-		return c.ImportCodexAuth(a, label, "login", NewLineage())
+		prof, created, err = c.ImportCodexAuth(a, label, "login", NewLineage())
+	case vault.Antigravity:
+		var cred *antigravity.Credential
+		cred, err = antigravity.FileTarget(dir).Read()
+		if err != nil || !cred.HasLogin() {
+			return vault.Profile{}, false, fmt.Errorf("agy login wrote no credentials")
+		}
+		prof, created, err = c.ImportAntigravity(cred, label, "login", NewLineage())
 	}
+	if err == nil {
+		c.clearStaleUsage(prof)
+		verb := "Renewed"
+		if created {
+			verb = "Added"
+		}
+		state.LogEvent(state.Event{
+			At:       time.Now().UTC(),
+			Kind:     "login",
+			Provider: string(p),
+			Profile:  prof.ID,
+			OK:       true,
+			Message:  fmt.Sprintf("%s %s account %s", verb, p.DisplayName(), prof.Display()),
+		})
+	}
+	return prof, created, err
 }
 
-// importFreshClaude stores a brand-new login, replacing any older family.
 func (c *Core) importFreshClaude(ctx context.Context, t claude.Target, label string) (vault.Profile, bool, error) {
 	o, err := t.ReadOAuth()
 	if err != nil {
@@ -149,14 +217,15 @@ func (c *Core) importFreshClaude(ctx context.Context, t claude.Target, label str
 	return p, created, err
 }
 
-// Mint performs an isolated login and returns the credentials without
-// storing them, for seeding another machine with its own token family.
+// Mint performs an isolated login and returns credentials without storing them,
+// for seeding a remote machine with its own independent token family.
 func (c *Core) Mint(ctx context.Context, p vault.Provider, opt LoginOptions) (vault.Profile, Secret, error) {
-	dir, cleanup, err := isolatedLogin(p, opt)
+	dir, cleanup, err := isolatedLogin(ctx, p, opt)
 	if err != nil {
 		return vault.Profile{}, Secret{}, err
 	}
 	defer cleanup()
+	opt.Emitter.Status("Preparing credentials for remote host…")
 	switch p {
 	case vault.Claude:
 		t := claude.DirTarget(dir)
@@ -176,7 +245,7 @@ func (c *Core) Mint(ctx context.Context, p vault.Provider, opt LoginOptions) (va
 		}
 		meta := vault.Profile{Provider: vault.Claude, Email: acct.EmailAddress, AccountID: acct.AccountUUID, OrgID: acct.OrganizationUUID, OrgName: acct.OrganizationName, Plan: ClaudePlan(o.Subscription(), o.RateLimitTier()), Tier: o.RateLimitTier(), Lineage: NewLineage()}
 		return meta, Secret{Claude: o.JSON(), Account: raw}, nil
-	default:
+	case vault.Codex:
 		a, err := codex.Load(filepath.Join(dir, codex.AuthFile))
 		if err != nil {
 			return vault.Profile{}, Secret{}, err
@@ -185,5 +254,14 @@ func (c *Core) Mint(ctx context.Context, p vault.Provider, opt LoginOptions) (va
 		b, _ := a.Bytes()
 		meta := vault.Profile{Provider: vault.Codex, Email: id.Email, AccountID: id.AccountID, UserID: id.UserID, OrgName: id.OrgName, Plan: id.Plan, Lineage: NewLineage()}
 		return meta, Secret{Codex: b}, nil
+	case vault.Antigravity:
+		cred, err := antigravity.FileTarget(dir).Read()
+		if err != nil || !cred.HasLogin() {
+			return vault.Profile{}, Secret{}, fmt.Errorf("agy login produced no credentials")
+		}
+		b, _ := cred.Bytes()
+		meta := vault.Profile{Provider: vault.Antigravity, Email: cred.Email(), Name: cred.Name(), AccountID: cred.Email(), Plan: cred.AuthMethod(), Lineage: NewLineage()}
+		return meta, Secret{Antigravity: b}, nil
 	}
+	return vault.Profile{}, Secret{}, fmt.Errorf("unknown provider %q", p)
 }

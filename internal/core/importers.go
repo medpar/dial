@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medpar/dial/internal/antigravity"
 	"github.com/medpar/dial/internal/claude"
 	"github.com/medpar/dial/internal/codex"
 	"github.com/medpar/dial/internal/fsutil"
@@ -19,10 +20,20 @@ import (
 
 // ImportResult describes one imported or updated profile.
 type ImportResult struct {
-	Profile vault.Profile
-	Created bool
-	Source  string
-	Err     error
+	Profile vault.Profile `json:"profile"`
+	Created bool          `json:"created"`
+	Source  string        `json:"source"`
+	Err     error         `json:"-"`
+	Error   string        `json:"error,omitempty"`
+}
+
+func (r ImportResult) MarshalJSON() ([]byte, error) {
+	type alias ImportResult
+	a := alias(r)
+	if a.Err != nil && a.Error == "" {
+		a.Error = a.Err.Error()
+	}
+	return json.Marshal(a)
 }
 
 // ImportLive imports whatever the CLIs are logged into right now.
@@ -35,11 +46,17 @@ func (c *Core) ImportLive(ctx context.Context) []ImportResult {
 	var out []ImportResult
 	if o, err := claude.DefaultTarget().ReadOAuth(); err == nil && o.HasLogin() {
 		p, created, err := c.ImportClaude(ctx, claude.DefaultTarget(), "", "import")
-		out = append(out, ImportResult{p, created, "claude (current login)", err})
+		out = append(out, ImportResult{Profile: p, Created: created, Source: "claude (current login)", Err: err})
 	}
 	if a, err := codex.Load(codex.LivePath()); err == nil && a.HasLogin() {
 		p, created, err := c.ImportCodexAuth(a, "", "import", "")
-		out = append(out, ImportResult{p, created, "codex (current login)", err})
+		out = append(out, ImportResult{Profile: p, Created: created, Source: "codex (current login)", Err: err})
+	}
+	if antigravity.ActiveEnvAuth() == "" {
+		for _, cred := range antigravity.DefaultTarget().ReadBoth() {
+			p, created, err := c.ImportAntigravity(cred, "", "import", "")
+			out = append(out, ImportResult{Profile: p, Created: created, Source: "antigravity (current login)", Err: err})
+		}
 	}
 	return out
 }
@@ -90,7 +107,7 @@ func (c *Core) ImportCodexAuthTool() []ImportResult {
 			label = ""
 		}
 		p, created, err := c.ImportCodexAuth(a, label, "codex-auth", "")
-		out = append(out, ImportResult{p, created, "codex-auth " + base, err})
+		out = append(out, ImportResult{Profile: p, Created: created, Source: "codex-auth " + base, Err: err})
 	}
 	return out
 }
@@ -165,7 +182,7 @@ func (c *Core) ImportCPS(ctx context.Context, disable bool) []ImportResult {
 			if lerr == nil {
 				p, created, ierr := c.ImportCodexAuth(a, cleanCPSLabel(labels[item.ID]), "codex-profile-switcher", "")
 				l.Release()
-				results = append(results, ImportResult{p, created, src, ierr})
+				results = append(results, ImportResult{Profile: p, Created: created, Source: src, Err: ierr})
 			}
 		} else {
 			results = append(results, ImportResult{Source: src, Err: err})

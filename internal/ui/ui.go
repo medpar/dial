@@ -31,6 +31,7 @@ func Green(s string) string  { return wrap("32", s) }
 func Yellow(s string) string { return wrap("33", s) }
 func Red(s string) string    { return wrap("31", s) }
 func Cyan(s string) string   { return wrap("36", s) }
+func Blue(s string) string   { return wrap("38;5;75", s) }
 func Orange(s string) string { return wrap("38;5;209", s) }
 
 // Level colours a percentage: green <70, yellow <90, red otherwise.

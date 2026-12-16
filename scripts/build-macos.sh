@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Builds dist/Dial.app (menu bar app + dial CLI) and dist/dial-<os>-<arch>.
+# Builds dist/Dial.app (native macOS menu bar + manager app + dial CLI) and
+# standalone dist/dial-<os>-<arch> binaries plus dist/SHA256SUMS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || echo dev)}"
+
+VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || echo 1.0.0)}"
 LDFLAGS="-s -w -X main.version=${VERSION}"
 mkdir -p dist
 
@@ -13,8 +15,8 @@ lipo -create -output dist/dial-darwin-universal dist/dial-darwin-arm64 dist/dial
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o dist/dial-linux-amd64 ./cmd/dial
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o dist/dial-linux-arm64 ./cmd/dial
 
-echo "→ menu bar app"
-(cd macos && swift build -c release >/dev/null)
+echo "→ macOS app"
+(cd macos && swift build -c release)
 BINDIR="$(cd macos && swift build -c release --show-bin-path)"
 BIN="$BINDIR/Dial"
 
@@ -25,6 +27,7 @@ cp "$BIN" "$APP/Contents/MacOS/Dial"
 strip -x "$APP/Contents/MacOS/Dial" 2>/dev/null || true
 cp dist/dial-darwin-universal "$APP/Contents/Helpers/dial"
 cp macos/Resources/Dial.icns "$APP/Contents/Resources/Dial.icns"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -45,30 +48,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Template for per-account Dock launchers (Dial → Dock icons).
-L="$APP/Contents/Helpers/DialLauncher.app"
-mkdir -p "$L/Contents/MacOS" "$L/Contents/Resources"
-cp "$BINDIR/DialLauncher" "$L/Contents/MacOS/DialLauncher"
-strip -x "$L/Contents/MacOS/DialLauncher" 2>/dev/null || true
-cp macos/Resources/Dial.icns "$L/Contents/Resources/AppIcon.icns"
-cat > "$L/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>Dial Launcher</string>
-  <key>CFBundleIdentifier</key><string>io.github.medpar.dial.launch.template</string>
-  <key>CFBundleExecutable</key><string>DialLauncher</string>
-  <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>${VERSION%%-*}</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>DialTarget</key><string></string>
-</dict>
-</plist>
-PLIST
-codesign --force --sign - "$L" >/dev/null 2>&1
+
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
-(cd dist && rm -f Dial-macos.zip && ditto -c -k --keepParent Dial.app Dial-macos.zip)
-echo "✓ dist/Dial.app ($(du -sh "$APP" | cut -f1)), dist/dial-linux-amd64"
+(
+  cd dist
+  rm -f Dial-macos.zip SHA256SUMS
+  ditto -c -k --keepParent Dial.app Dial-macos.zip
+  shasum -a 256 Dial-macos.zip dial-darwin-arm64 dial-darwin-amd64 dial-darwin-universal dial-linux-amd64 dial-linux-arm64 > SHA256SUMS
+)
+echo "✓ dist/Dial.app ($(du -sh "$APP" | cut -f1)), dist/Dial-macos.zip, dist/dial-linux-amd64, dist/SHA256SUMS"

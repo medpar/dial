@@ -1,67 +1,80 @@
-// dial switches Claude and Codex accounts across CLIs, desktop apps and
-// remote machines, and shows every account's usage limits.
+// dial switches Claude, Codex and Antigravity accounts across CLIs, desktop
+// apps and remote machines, and shows every account's live usage limits.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
+	"github.com/medpar/dial/internal/stream"
 	"github.com/medpar/dial/internal/ui"
 	"github.com/medpar/dial/internal/vault"
 )
 
-var version = "0.1.0"
+var version = "1.0.0"
 
-const usageText = `dial — switch Claude & Codex accounts, see every limit
+const usageText = `dial — fast account switcher for Claude, Codex & Antigravity
 
 USAGE
-  dial                          status of every account (cached usage)
-  dial status [--refresh]       … refreshing stale usage first
-  dial use <account>            switch CLI + desktop app (+ remotes)
-  dial claude|codex <account>   shorthand for use
-  dial next claude|codex        switch to the next account
-  dial best claude|codex        switch to the account with most headroom
-  dial add claude|codex         log in a new account (current login untouched)
-  dial login <account>          renew a profile's login in the browser
+  dial                                status of every account (cached usage)
+  dial status [--refresh|--force]     refresh stale (or all) usage first
+  dial use <account>                  switch CLI + desktop app (+ remotes)
+  dial claude|codex|agy <account>     shorthand for use
+  dial next claude|codex|agy          switch to the next healthy account
+  dial best claude|codex|agy          switch to the account with most headroom
+  dial reload antigravity [--cli]     restart Antigravity.app & recycle agy acp
+
+ACCOUNTS
+  dial add claude|codex|agy [--label name] [--email you@x] [--sso] [--device]
+  dial login <account>                renew a profile's login in the browser
   dial import [live|codex-auth|cps|all]
-  dial ls                       list accounts
-  dial rename <account> <label>
-  dial rm <account>
+  dial ls                             list accounts
+  dial rename <account> <label> [--id]
+  dial edit <account> [--label x] [--note x] [--pin|--unpin] [--color c]
+  dial cooldown <account> <1h|3h|5h|reset|clear>
+  dial reorder <provider> <id1,id2,...>
+  dial rm <account> [-y]
+  dial prune [--days 5] [--dry-run]   remove accounts expired for N+ days
 
-SIDE BY SIDE
-  dial run <account> [-- args]  run claude/codex as <account> in this terminal
-  dial env <account>            print exports for a shell (eval "$(dial env x)")
-  dial open <account>           open a desktop window signed in as <account>
-  dial show <account>           bring an account's desktop window to the front
-  dial dock [--pin|--replace]   one Dock icon per account; --replace swaps out the generic
-                                Claude/Codex icons so each icon is exactly one account
-  dial dock --restore           remove them and bring back the original Claude/Codex icons
-                                (icons look like the real app; --monogram for lettered ones)
-  dial desktop                  desktop app status
-  dial desktop add claude       sign another account into Claude Desktop (opens it in its own window)
-  dial desktop login <account>  renew an account's Claude Desktop sign-in
-  dial desktop use <account>    make <account> the main Claude window's account
+SIDE BY SIDE & DESKTOP
+  dial run <account> [-- args]        run claude/codex as <account> in this shell
+  dial env <account>                  print exports (eval "$(dial env x)")
+  dial open <account>                 open a desktop window signed in as <account>
+  dial show <account>                 focus an account's window (opens if closed)
+  dial desktop                        desktop app status
+  dial desktop add claude             sign another account into Claude Desktop
+  dial desktop login <account>        renew an account's Claude Desktop sign-in
+  dial desktop use <account>          make <account> the main Claude window
+  dial desktop close <account>        gracefully close one account's window
 
-REMOTES
-  dial remote add <name> <ssh-target> [--providers claude,codex] [--manual]
-  dial remote ls | rm <name> | status [name]
-  dial remote seed <name> <account|--all>   give the remote its own login
-  dial remote sync [name]       make remotes match the active accounts
+REMOTES (VPS)
+  dial remote add <name> <ssh> [--providers claude,codex,agy] [--manual]
+  dial remote ls | rm <name> | discover
+  dial remote status [name]
+  dial remote install <name> [--local-dir dist]
+  dial remote seed <name> <account|--all> [--share] [--activate]
+  dial remote use <name> <account>
+  dial remote rm-account <name> <provider> <key>
+  dial remote sync [name]
 
-MORE
+SYSTEM
   dial usage [account…] [--refresh]   usage only
-  dial watch [--interval 60]    live status view
-  dial waybar                   JSON for waybar/polybar
-  dial keepalive                refresh idle logins before they expire
-  dial follow                   make remotes follow account changes made outside dial
-  dial doctor                   check setup
-  dial config [key [value]]
+  dial watch [--interval 60]          live terminal dashboard
+  dial waybar                         JSON for waybar/polybar
+  dial keepalive                      refresh idle logins & prune expired accounts
+  dial follow                         sync external login changes to vault & remotes
+  dial doctor                         check setup & health
+  dial config [key [value]]           read or update ~/.dial/config.json
+  dial completion zsh|bash|fish       print shell completions
   dial version
 
-<account> is an id, label, email, list number (claude:2), or a prefix.
-Add --json to most commands for machine-readable output.
+<account> is an id, label, email, list number (claude:2), or a unique prefix.
+Add --json (or --stream-json for login/seed/install) for machine-readable output.
 `
 
 func main() {
@@ -76,18 +89,19 @@ func main() {
 		cmdStatus(rest)
 	case "use", "switch", "u":
 		cmdUse(rest)
-	case "claude", "codex", "cc", "cx":
+	case "claude", "codex", "antigravity", "agy", "cc", "cx", "ag":
+		p, _ := vault.ParseProvider(cmd)
 		if len(rest) == 0 {
-			p, _ := vault.ParseProvider(cmd)
 			cmdStatus([]string{"--provider", string(p)})
 			return
 		}
-		p, _ := vault.ParseProvider(cmd)
 		cmdUse(append([]string{string(p) + ":" + rest[0]}, rest[1:]...))
 	case "next":
 		cmdCycle(rest, false)
 	case "best":
 		cmdCycle(rest, true)
+	case "reload":
+		cmdReload(rest)
 	case "add", "new":
 		cmdAdd(rest)
 	case "login", "relogin":
@@ -98,8 +112,16 @@ func main() {
 		cmdList(rest)
 	case "rename", "mv", "label":
 		cmdRename(rest)
+	case "edit":
+		cmdEdit(rest)
+	case "cooldown", "pause":
+		cmdCooldown(rest)
+	case "reorder":
+		cmdReorder(rest)
 	case "rm", "remove", "delete":
 		cmdRemove(rest)
+	case "prune":
+		cmdPrune(rest)
 	case "run", "exec":
 		cmdRun(rest)
 	case "env":
@@ -108,8 +130,6 @@ func main() {
 		cmdOpen(rest)
 	case "show", "focus":
 		cmdDesktop(append([]string{"show"}, rest...))
-	case "dock":
-		cmdDock(rest)
 	case "desktop", "app":
 		cmdDesktop(rest)
 	case "remote", "remotes":
@@ -130,6 +150,8 @@ func main() {
 		cmdDoctor(rest)
 	case "config":
 		cmdConfig(rest)
+	case "completion":
+		cmdCompletion(rest)
 	case "version", "--version", "-v":
 		fmt.Println("dial " + version)
 	case "help", "--help", "-h":
@@ -141,7 +163,18 @@ func main() {
 	}
 }
 
-// opts is a tiny flag parser that accepts flags anywhere.
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+}
+
+func makeEmitter(o opts) *stream.Emitter {
+	if o.has("stream-json") {
+		return stream.NewJSON(os.Stdout)
+	}
+	return nil
+}
+
+// opts is a lightweight flag parser that accepts flags anywhere.
 type opts struct {
 	pos   []string
 	flags map[string]string

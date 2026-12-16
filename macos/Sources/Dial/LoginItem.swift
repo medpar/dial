@@ -1,11 +1,12 @@
 import Foundation
 
-/// Launch-at-login through a per-user LaunchAgent, which works for an
-/// ad-hoc signed app outside the App Store.
+/// Manages launch-at-login through a per-user LaunchAgent (works for ad-hoc
+/// signed apps outside the Mac App Store).
 enum LoginItem {
     static let label = "io.github.medpar.dial"
     static var plistURL: URL {
-        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/LaunchAgents/\(label).plist")
+        URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
 
     static var enabled: Bool { FileManager.default.fileExists(atPath: plistURL.path) }
