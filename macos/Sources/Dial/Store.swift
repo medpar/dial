@@ -15,12 +15,14 @@ enum BarReadout: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the Dial window shows. `.provider` resolves to that provider's
+/// active (or first) account.
 enum ManagerSection: Hashable {
     case provider(ProviderKind)
+    case account(provider: String, id: String)
+    case server(String)
     case remotes
-    case windows
-    case health
-    case settings
+    case activity
 }
 
 /// Active native task running via `--stream-json` (add account, renew, Claude
@@ -63,8 +65,8 @@ final class StreamTaskState: ObservableObject, Identifiable {
             : value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !payload.isEmpty else { return }
         handle?.sendLine(payload)
-        logs.append(isSecretPrompt ? "› submitted password" : "› submitted response")
-        submittedFeedback = "Sent — waiting for confirmation…"
+        logs.append(isSecretPrompt ? "› sent password" : "› sent response")
+        submittedFeedback = "Sent. Waiting for confirmation…"
         isSecretPrompt = false
     }
 }
@@ -97,10 +99,11 @@ final class Store: ObservableObject {
     var onChange: (() -> Void)?
     var closePopover: (() -> Void)?
     var openManagerWindow: ((ManagerSection?) -> Void)?
+    var openSettings: (() -> Void)?
 
     @AppStorage("refreshMinutes") var refreshMinutes: Int = 5
-    @AppStorage("barReadout") var barReadoutRaw: String = BarReadout.none.rawValue
     @AppStorage("compactMode") var compactMode: Bool = false
+    @AppStorage("barReadout") var barReadoutRaw: String = BarReadout.none.rawValue
 
     var barReadout: BarReadout {
         get { BarReadout(rawValue: barReadoutRaw) ?? .none }
@@ -231,24 +234,20 @@ final class Store: ObservableObject {
         }
         do {
             let r = try await DialClient.use(provider, p.id, flags: resolvedFlags)
-            var parts: [String] = []
-            if r.cli == "ok" { parts.append("CLI") }
-            if r.desktop.hasPrefix("ok") { parts.append(provider == "claude" ? "window" : "app") }
-            for s in r.remotes ?? [] where s.ok { parts.append(s.remote) }
-            var text = parts.isEmpty ? "Switched to \(r.label)" : "\(r.label) · \(parts.joined(separator: " + "))"
+            var text = "Switched to \(r.label)"
             var ok = r.ok
             if r.cli != "ok" && r.cli != "skipped" {
                 text = r.cli; ok = false
             } else if r.pendingReload == true {
-                text = "Switched \(r.label) — reload Antigravity when ready"
+                text = "Switched to \(r.label). Reload Antigravity to finish."
             } else if !r.desktop.hasPrefix("ok") && !r.desktop.hasPrefix("skipped") && !r.desktop.isEmpty {
-                text += " · \(r.desktop)"; ok = false
+                text += ". \(r.desktop)"; ok = false
             }
             if let bad = r.remotes?.first(where: { !$0.ok }) {
-                text += " · \(bad.message ?? bad.remote)"
-                if ok { ok = false }
+                text += ". \(bad.message ?? bad.remote)"
+                ok = false
             }
-            if let w = r.warnings?.first { text += " · \(w)" }
+            if let w = r.warnings?.first { text += ". \(w)" }
             showToast(text, ok: ok)
         } catch {
             showToast(error.localizedDescription, ok: false)
@@ -263,7 +262,7 @@ final class Store: ObservableObject {
         do {
             let flags = provider == "claude" ? ["--focus"] : []
             let r = try await DialClient.best(provider, flags: flags)
-            showToast(r.ok ? "Best: \(r.label)" : r.cli, ok: r.ok)
+            showToast(r.ok ? "Switched to \(r.label)" : r.cli, ok: r.ok)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -313,7 +312,7 @@ final class Store: ObservableObject {
         defer { busyRef = nil }
         do {
             let r = try await DialClient.closeWindow(provider, p.id)
-            showToast(r.ok ? "Closed \(p.label) window" : (r.message ?? "Failed"), ok: r.ok)
+            showToast(r.ok ? "Closed \(p.label)" : (r.message ?? "Couldn't close the window"), ok: r.ok)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -333,7 +332,7 @@ final class Store: ObservableObject {
             let data = try await DialClient.run(["import", "--json"])
             let items = (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
             let created = items.filter { ($0["created"] as? Bool) == true }.count
-            let msg = created > 0 ? "Imported \(created) new account\(created == 1 ? "" : "s")" : "All active logins are already saved"
+            let msg = created > 0 ? "Saved \(created) login\(created == 1 ? "" : "s")" : "Current logins are already saved"
             showToast(msg, ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
@@ -349,7 +348,6 @@ final class Store: ObservableObject {
         if let pin { args.append(pin ? "--pin" : "--unpin") }
         do {
             _ = try await DialClient.run(args)
-            showToast("Saved changes", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -359,7 +357,7 @@ final class Store: ObservableObject {
     func setCooldown(_ provider: String, _ id: String, value: String) async {
         do {
             _ = try await DialClient.run(["cooldown", "\(provider):\(id)", value, "--json"])
-            showToast(value == "clear" ? "Resumed account" : "Paused account", ok: true)
+            showToast(value == "clear" ? "Resumed" : "Paused", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -383,7 +381,7 @@ final class Store: ObservableObject {
             let data = try await DialClient.run(args)
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let count = (obj["pruned"] as? [[String: Any]])?.count ?? 0
-            showToast(count > 0 ? "Removed \(count) expired account\(count == 1 ? "" : "s")" : "No expired accounts to remove", ok: true)
+            showToast(count > 0 ? "Removed \(count) expired account\(count == 1 ? "" : "s")" : "No expired accounts", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -398,9 +396,9 @@ final class Store: ObservableObject {
                 let ref = (obj["refreshed"] as? [String])?.count ?? 0
                 let pr = (obj["pruned"] as? [[String: Any]])?.count ?? 0
                 var parts: [String] = []
-                if ref > 0 { parts.append("refreshed \(ref)") }
+                if ref > 0 { parts.append("Refreshed \(ref) login\(ref == 1 ? "" : "s")") }
                 if pr > 0 { parts.append("removed \(pr) expired") }
-                showToast(parts.isEmpty ? "All logins are fresh" : "Keep-alive: " + parts.joined(separator: ", "), ok: true)
+                showToast(parts.isEmpty ? "All logins are fresh" : parts.joined(separator: ", "), ok: true)
             }
             await load(refresh: false)
         } catch {
@@ -436,7 +434,7 @@ final class Store: ObservableObject {
         if !dialPath.isEmpty { args += ["--dial", dialPath] }
         do {
             _ = try await DialClient.run(args, timeout: 30)
-            showToast("Saved remote \(name)", ok: true)
+            showToast("Added \(name)", ok: true)
             await load(refresh: false)
             await refreshRemotes()
             return true
@@ -449,7 +447,7 @@ final class Store: ObservableObject {
     func removeRemote(_ name: String) async {
         do {
             _ = try await DialClient.run(["remote", "rm", name, "--json"])
-            showToast("Removed remote \(name)", ok: true)
+            showToast("Removed \(name)", ok: true)
             await load(refresh: false)
             await refreshRemotes()
         } catch {
@@ -462,7 +460,7 @@ final class Store: ObservableObject {
         if let name { args.append(name) }
         do {
             _ = try await DialClient.run(args, timeout: 60)
-            showToast(name.map { "Synced \($0)" } ?? "Synced all remotes", ok: true)
+            showToast(name.map { "Synced \($0)" } ?? "Synced all servers", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -473,7 +471,7 @@ final class Store: ObservableObject {
     func remoteUse(_ remoteName: String, provider: String, id: String) async {
         do {
             let res = try await DialClient.decode(SyncResult.self, ["remote", "use", remoteName, "\(provider):\(id)", "--json"], timeout: 45)
-            showToast(res.ok ? "\(remoteName) → \(res.message ?? id)" : (res.message ?? "Failed"), ok: res.ok)
+            showToast(res.ok ? "\(remoteName) now uses \(res.message ?? id)" : (res.message ?? "Couldn't switch \(remoteName)"), ok: res.ok)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -484,7 +482,7 @@ final class Store: ObservableObject {
     func remoteShare(_ remoteName: String, provider: String, id: String) async {
         do {
             _ = try await DialClient.run(["remote", "seed", remoteName, "\(provider):\(id)", "--share", "--json"], timeout: 45)
-            showToast("Shared login to \(remoteName)", ok: true)
+            showToast("Shared login with \(remoteName)", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -494,7 +492,7 @@ final class Store: ObservableObject {
     func remoteRemoveAccount(_ remoteName: String, provider: String, key: String) async {
         do {
             _ = try await DialClient.run(["remote", "rm-account", remoteName, provider, key, "--json"], timeout: 30)
-            showToast("Removed account from \(remoteName)", ok: true)
+            showToast("Removed from \(remoteName)", ok: true)
         } catch {
             showToast(error.localizedDescription, ok: false)
         }
@@ -599,7 +597,7 @@ final class Store: ObservableObject {
         if noBrowser { args.append("--no-browser") }
         launchStream(
             title: "Add \(kind.title) Account",
-            subtitle: "Your current login stays untouched. Complete sign-in in your browser or paste the redirect link / code below.",
+            subtitle: "Your current login stays as it is.",
             provider: kind,
             args: args,
             allowCodeInput: true
@@ -607,10 +605,10 @@ final class Store: ObservableObject {
     }
 
     func startRenewAccount(_ provider: String, _ p: ProfileStatus) {
-        let kind = Theme.kind(provider)
+        let kind = ProviderKind(provider)
         launchStream(
             title: "Renew \(p.label)",
-            subtitle: "Sign back in as \(p.email ?? p.label) in your browser or paste the redirect link / code below.",
+            subtitle: "Sign in as \(p.email ?? p.label).",
             provider: kind,
             args: ["login", "\(provider):\(p.id)"],
             allowCodeInput: true
@@ -619,10 +617,10 @@ final class Store: ObservableObject {
 
     func startClaudeDesktopSignin(forProfile p: ProfileStatus? = nil) {
         let args = p.map { ["desktop", "login", "claude:\($0.id)"] } ?? ["desktop", "add", "claude"]
-        let title = p.map { "Sign \($0.label) into Claude Desktop" } ?? "Add Claude Desktop Account"
+        let title = p.map { "Sign In \($0.label) to Claude" } ?? "Add Claude App Sign-In"
         launchStream(
             title: title,
-            subtitle: "Dial temporarily closes Claude windows so the sign-in lands in the right window, then reopens them automatically.",
+            subtitle: "Claude windows close briefly and reopen when you're done.",
             provider: .claude,
             args: args
         )
@@ -632,8 +630,8 @@ final class Store: ObservableObject {
         var args = ["remote", "seed", remoteName, accountRef]
         if activate { args.append("--activate") }
         launchStream(
-            title: "Set up \(displayName) on \(remoteName)",
-            subtitle: "Mints a separate login for this VPS so its tokens never collide with your Mac.",
+            title: "Set Up \(displayName) on \(remoteName)",
+            subtitle: "The server gets its own login, so it never signs your Mac out.",
             args: args,
             allowCodeInput: true
         ) { [weak self] in
@@ -643,8 +641,8 @@ final class Store: ObservableObject {
 
     func startSeedAllMissing(_ remoteName: String) {
         launchStream(
-            title: "Set up missing accounts on \(remoteName)",
-            subtitle: "Each missing or expired account gets its own independent browser sign-in.",
+            title: "Set Up Accounts on \(remoteName)",
+            subtitle: "Each missing or expired account signs in once in your browser.",
             args: ["remote", "seed", remoteName, "--all"],
             allowCodeInput: true
         ) { [weak self] in
@@ -655,7 +653,7 @@ final class Store: ObservableObject {
     func startInstallRemote(_ remoteName: String) {
         launchStream(
             title: "Install Dial on \(remoteName)",
-            subtitle: "Downloads the latest Linux binary over SSH and sets up a 3-hourly keep-alive cron.",
+            subtitle: "Installs the latest dial over SSH and keeps logins fresh every 3 hours.",
             args: ["remote", "install", remoteName]
         ) { [weak self] in
             Task { @MainActor in await self?.refreshRemotes() }

@@ -13,6 +13,13 @@
   <img src="docs/assets/menubar.png" width="424" alt="Dial menu bar popover">
 </p>
 
+## What's new in v1.1
+
+- **Rebuilt Dial window:** a native sidebar with every account grouped by provider, servers and activity. Each page shows one thing: an account's usage and app window, a server's accounts, or setup problems. Labels, pins, pauses and the rest live in each account's More menu.
+- **Native Settings window** (`⌘,`) with General, Switching and Maintenance panes.
+- **Calmer menu bar popover:** same layout, less on screen. No search bar until you press `⌘F`, no repeated badges, and cards show the two main limits only.
+- Removing an account now always asks first.
+
 ## What's new in v1.0
 
 Dial v1.0 is a ground-up rebuild focused on **reliability, zero-terminal UX, and multi-account scale**:
@@ -62,7 +69,7 @@ The macOS app is ad-hoc signed. If Gatekeeper blocks it, run `xattr -dr com.appl
 
 1. Open **Dial** from the menu bar (or press **⌥⌘D**).
 2. Click **Import Current** to pull in your active Claude, Codex, and Antigravity logins, or **Add Account** to sign in additional accounts right in your browser.
-3. Click any account to switch, press **⌘↩** (**Use Best**) to jump to the account with the most headroom, or click **Manage** (`⌘,`) to organize accounts, side-by-side windows, and VPS remotes.
+3. Click any account to switch, press **⌘↩** (**Use Best**) to jump to the account with the most headroom, or click **Manage** to organize accounts, app windows, and servers. Settings are under `⌘,`.
 
 ## Side-by-Side Windows & CLI Sessions
 
@@ -71,7 +78,7 @@ The macOS app is ad-hoc signed. If Gatekeeper blocks it, run `xattr -dr com.appl
 
 ## Remote VPS Sync
 
-Add a VPS from **Manage → Remotes (VPS)** (auto-discovers aliases from `~/.ssh/config`) or via CLI:
+Add a VPS from **Manage → + → Server…** (offers aliases from `~/.ssh/config`) or via CLI:
 
 ```bash
 dial remote add vps user@host

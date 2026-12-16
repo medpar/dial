@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var statusItem: NSStatusItem!
     private var popover: NSPopover?
     private var managerWindow: NSWindow?
+    private var settingsWindow: SettingsWindowController?
     private let store = Store()
     private var hotKey: HotKey?
     private var outsideClicks: Any?
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         store.onChange = { [weak self] in self?.updateIcon() }
         store.closePopover = { [weak self] in self?.closePopover() }
         store.openManagerWindow = { [weak self] section in self?.showManager(section: section) }
+        store.openSettings = { [weak self] in self?.openSettings() }
 
         store.start()
 
@@ -63,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Dial", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Dial", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -90,7 +94,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func openSettings() {
-        showManager(section: .settings)
+        closePopover()
+        if settingsWindow == nil {
+            let controller = SettingsWindowController(store: store)
+            controller.onClose = { [weak self] in
+                self?.settingsWindow = nil
+                self?.restoreAccessoryIfIdle()
+            }
+            settingsWindow = controller
+        }
+        settingsWindow?.show()
+    }
+
+    /// Back to a menu-bar-only app once no regular window is open.
+    private func restoreAccessoryIfIdle() {
+        if managerWindow == nil && settingsWindow == nil {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     private func updateIcon() {
@@ -173,8 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         p.delegate = self
         let view = PopoverView(
             store: store,
-            quit: { NSApp.terminate(nil) },
-            openManager: { [weak self] sec in self?.showManager(section: sec) }
+            openWindow: { [weak self] sec in self?.showManager(section: sec) },
+            openSettings: { [weak self] in self?.openSettings() },
+            quit: { NSApp.terminate(nil) }
         )
         let host = NSHostingController(rootView: view)
         host.sizingOptions = [.preferredContentSize]
@@ -203,11 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             w.makeKeyAndOrderFront(nil)
             return
         }
-        let view = ManagerWindowView(store: store)
+        let view = MainWindowView(store: store)
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
+        host.sceneBridgingOptions = [.toolbars]
         let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -215,13 +237,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         w.title = "Dial"
         w.titleVisibility = .hidden
         w.toolbarStyle = .unified
-        w.minSize = NSSize(width: 820, height: 500)
+        w.minSize = NSSize(width: 720, height: 480)
         w.contentViewController = host
-        w.setContentSize(NSSize(width: 980, height: 640))
+        w.setContentSize(NSSize(width: 900, height: 620))
         w.isReleasedWhenClosed = false
         w.delegate = self
         w.center()
-        w.setFrameAutosaveName("DialManagerWindowV1")
+        w.setFrameAutosaveName("DialWindowV2")
         managerWindow = w
 
         NSApp.setActivationPolicy(.regular)
@@ -238,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // Destroy view tree & return to menu-bar-only accessory to keep RAM tiny.
             managerWindow?.contentViewController = nil
             managerWindow = nil
-            NSApp.setActivationPolicy(.accessory)
+            restoreAccessoryIfIdle()
         }
     }
 }
