@@ -277,11 +277,12 @@ struct TokensView: View {
                 .labelsHidden()
                 .fixedSize()
 
-                if d.machines.count > 1 {
+                let machines = machineChoices(d)
+                if machines.count > 1 {
                     Picker("Machine", selection: $filter.machine) {
                         Text("All machines").tag(Int?.none)
                         Divider()
-                        ForEach(Array(d.machines.enumerated()), id: \.offset) { i, _ in
+                        ForEach(machines, id: \.self) { i in
                             Text(d.name(.machine, i)).tag(Int?.some(i))
                         }
                     }
@@ -305,6 +306,12 @@ struct TokensView: View {
         }
         .textCase(nil)
         .foregroundStyle(.primary)
+    }
+
+    private func machineChoices(_ d: TokenDashboard) -> [Int] {
+        var used = Set<Int>()
+        for f in d.facts { used.insert(Int(f[F.machine])) }
+        return d.machines.indices.filter { used.contains($0) }
     }
 
     private func accountChoices(_ d: TokenDashboard) -> [Int] {

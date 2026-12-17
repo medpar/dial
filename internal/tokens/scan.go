@@ -50,8 +50,10 @@ func loadIndexFrom(path string) *Index {
 	if idx.AGModels == nil {
 		idx.AGModels = map[uint64]string{}
 	}
-	if idx.Meta == nil {
+	if idx.Meta == nil || idx.MetaVersion != metaVersion {
 		idx.Meta = map[string]SessMeta{}
+		idx.MetaStamp = map[string]string{}
+		idx.MetaVersion = metaVersion
 	}
 	if idx.MetaStamp == nil {
 		idx.MetaStamp = map[string]string{}

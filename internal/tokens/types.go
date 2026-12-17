@@ -106,16 +106,21 @@ type Index struct {
 	Files    map[string]*FileEntry
 	AGModels map[uint64]string // Antigravity model enum -> model id
 	// Meta holds session titles, accounts and hosts from the apps' indexes.
-	Meta      map[string]SessMeta
-	MetaStamp map[string]string // meta source path -> size/mtime stamp
-	Updated   time.Time
+	Meta        map[string]SessMeta
+	MetaStamp   map[string]string // meta source path -> size/mtime stamp
+	MetaVersion int
+	Updated     time.Time
 }
 
 const indexVersion = 5
 
+// metaVersion changes when session metadata is read differently; a new
+// value re-reads the metadata sources without re-parsing any log.
+const metaVersion = 2
+
 func newIndex() *Index {
 	return &Index{Version: indexVersion, ID: randomID(), Files: map[string]*FileEntry{}, AGModels: map[uint64]string{},
-		Meta: map[string]SessMeta{}, MetaStamp: map[string]string{}}
+		Meta: map[string]SessMeta{}, MetaStamp: map[string]string{}, MetaVersion: metaVersion}
 }
 
 // hashKey turns a dedupe key into a non-zero 64-bit id.

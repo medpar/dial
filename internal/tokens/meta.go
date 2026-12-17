@@ -37,13 +37,15 @@ func readDesktopSession(path string) ([]string, SessMeta, bool) {
 		return nil, SessMeta{}, false
 	}
 	var d struct {
-		CLISessionID   string `json:"cliSessionId"`
-		LastCLISession string `json:"lastAssistantCliSessionId"`
-		Title          string `json:"title"`
-		CWD            string `json:"cwd"`
-		Model          string `json:"model"`
-		CreatedAt      int64  `json:"createdAt"`
-		LastActivityAt int64  `json:"lastActivityAt"`
+		CLISessionID   string   `json:"cliSessionId"`
+		LastCLISession string   `json:"lastAssistantCliSessionId"`
+		Prior          []string `json:"priorCliSessionIds"`
+		PriorRemote    []string `json:"priorRemoteCliSessionIds"`
+		Title          string   `json:"title"`
+		CWD            string   `json:"cwd"`
+		Model          string   `json:"model"`
+		CreatedAt      int64    `json:"createdAt"`
+		LastActivityAt int64    `json:"lastActivityAt"`
 		SSHConfig      *struct {
 			SSHHost string `json:"sshHost"`
 		} `json:"sshConfig"`
@@ -67,9 +69,15 @@ func readDesktopSession(path string) ([]string, SessMeta, bool) {
 	if d.SSHConfig != nil {
 		m.SSHHost = d.SSHConfig.SSHHost
 	}
+	// A desktop session can span several CLI sessions (resumes, reconnects
+	// to a server); every one of their transcripts belongs to it.
 	keys := []string{"claude:" + d.CLISessionID}
-	if d.LastCLISession != "" && d.LastCLISession != d.CLISessionID {
-		keys = append(keys, "claude:"+d.LastCLISession)
+	seen := map[string]bool{d.CLISessionID: true}
+	for _, id := range append(append([]string{d.LastCLISession}, d.Prior...), d.PriorRemote...) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			keys = append(keys, "claude:"+id)
+		}
 	}
 	return keys, m, true
 }
