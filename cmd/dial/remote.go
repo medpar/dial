@@ -450,6 +450,8 @@ func cmdRemoteAgent(args []string) {
 	switch args[0] {
 	case "info":
 		printJSON(c.Info(version))
+	case "tokens":
+		cmdRemoteAgentTokens()
 	case "apply":
 		data, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
 		if err != nil {

@@ -44,8 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let env = ProcessInfo.processInfo.environment
         if env["DIAL_OPEN_ON_LAUNCH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.togglePopover(nil) }
-        } else if env["DIAL_OPEN_MANAGER"] != nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showManager(section: nil) }
+        } else if let open = env["DIAL_OPEN_MANAGER"] {
+            let section: ManagerSection? = open == "tokens" ? .tokens : (open == "activity" ? .activity : nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showManager(section: section) }
         }
     }
 

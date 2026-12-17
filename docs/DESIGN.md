@@ -54,3 +54,16 @@ Matches `agy` 1.5.30+ and Antigravity 2.6+:
 - **File fallback (headless Linux, WSL, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `DIAL_AGY_STORE=file`):** `~/.gemini/antigravity-cli/antigravity-oauth-token` (legacy) or `-unified` + `-unified-session` flag.
 - **Writes:** in-place (`-U`), toggled flag file, verified via read-back, plus optional sync to already-existing `~/.gemini/jetski-standalone-oauth-token(-unified)`.
 - **Reload:** by default (`auto_reload_antigravity: false`), switching updates the credential and flags `pending_reload` if `Antigravity.app` is running, showing a one-click **Reload** button that recycles `agy acp`, restarts `Antigravity.app`, and re-verifies the Keychain entry afterwards.
+
+## Token Accounting (v1.2)
+
+`internal/tokens` turns the apps' own logs into one deduplicated record per model call.
+
+- **Parsers.** Claude Code JSONL (`message.usage`, keyed by message and request id so a reply logged in several lines or files counts once; subagent files inherit their parent session); Codex rollouts (`token_usage_record` events when present, otherwise the deltas of cumulative `token_count` totals, with resets as new baselines; `.zst` files via `klauspost/compress`); Antigravity's per-conversation SQLite (protobuf steps, usage in field 9); Gemini CLI chat JSON.
+- **Index.** `~/.dial/tokens/index.gob` holds every parsed file with its size, mtime and records. A refresh re-reads only changed files, and records from files the apps have deleted stay, which is how history survives log rotation. A full rebuild (`dial tokens sync --full`) re-parses everything.
+- **Attribution.** An account comes from the log when it names one (Claude Desktop's bridge-session lines, Codex's `creator_account_id` session metadata); otherwise from `timeline.jsonl`, which dial appends on every switch; otherwise it is *unattributed*, which the user can assign.
+- **Servers.** `dial remote-agent tokens` on the server returns only files changed since the client's last pull; the client keeps one cache per server (`~/.dial/tokens/remotes/<name>.gob`), and records with the same dedupe key as a local one count once.
+- **Pricing.** `pricing.go` lists public prices per million tokens for input, 5-minute and 1-hour cache writes, cache reads and output, including long-context tiers, fast mode and dated price changes. Models without a public price count in tokens but not in cost.
+- **Official data.** Admin API usage and cost reports are fetched in 31-day windows back to the organization's first day, then incrementally. Keys live in the Keychain (`dial-tokens-<provider>-admin`), are checked before being stored, and reach dial only through stdin.
+- **Dashboard.** `dial tokens --json` returns dimension tables plus compact fact rows (day × provider × app × machine × account × model × project) and hour rows, so the app filters and groups locally without calling dial again.
+

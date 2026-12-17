@@ -17,6 +17,7 @@ import (
 	"github.com/medpar/dial/internal/paths"
 	"github.com/medpar/dial/internal/procs"
 	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/tokens"
 	"github.com/medpar/dial/internal/vault"
 )
 
@@ -222,6 +223,7 @@ func (c *Core) switchClaudeDesktopAccount(target, label string) error {
 		s.Active["claude-desktop"] = target
 		s.Switched["claude-desktop"] = time.Now().UTC()
 	})
+	tokens.RecordSwitch("claude-desktop", c.desktopAccountKey(target), time.Now())
 	if wasRunning || c.Config.RestartApps {
 		return app.Launch(data, nil)
 	}
@@ -765,4 +767,12 @@ func (c *Core) ReloadAntigravity(includeCLI bool) ReloadResult {
 		Message: "Reloaded Antigravity clients",
 	})
 	return res
+}
+
+// desktopAccountKey is the account key of a Claude Desktop account uuid.
+func (c *Core) desktopAccountKey(accountUUID string) string {
+	if p, ok := c.claudeProfileForAccount(accountUUID); ok {
+		return p.Key()
+	}
+	return "claude:" + accountUUID + "/"
 }

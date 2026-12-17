@@ -9,6 +9,7 @@ import (
 	"github.com/medpar/dial/internal/desktop"
 	"github.com/medpar/dial/internal/paths"
 	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/tokens"
 	"github.com/medpar/dial/internal/vault"
 )
 
@@ -39,6 +40,9 @@ func (c *Core) FollowExternalChanges(ctx context.Context) []state.SyncResult {
 		s.Active[string(prov)] = probe.ProfileID
 		s.Switched[string(prov)] = time.Now().UTC()
 		stateChanged = true
+		if p, err := c.Vault.Get(prov, probe.ProfileID); err == nil {
+			tokens.RecordSwitch(string(prov), p.Key(), time.Now())
+		}
 		if prev != "" {
 			if p, err := c.Vault.Get(prov, probe.ProfileID); err == nil {
 				changed = append(changed, p)
@@ -52,6 +56,7 @@ func (c *Core) FollowExternalChanges(ctx context.Context) []state.SyncResult {
 			s.Active["claude-desktop"] = cur.AccountUUID
 			s.Switched["claude-desktop"] = time.Now().UTC()
 			stateChanged = true
+			tokens.RecordSwitch("claude-desktop", c.desktopAccountKey(cur.AccountUUID), time.Now())
 			if p, ok := c.claudeProfileForAccount(cur.AccountUUID); ok && !first {
 				for i := range changed {
 					if changed[i].Provider == vault.Claude {

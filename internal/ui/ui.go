@@ -13,6 +13,9 @@ import (
 
 var Color = isTTY() && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 
+// IsTTY reports whether stdout is a terminal.
+func IsTTY() bool { return isTTY() }
+
 func isTTY() bool {
 	fi, err := os.Stdout.Stat()
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0

@@ -16,6 +16,7 @@ import (
 	"github.com/medpar/dial/internal/paths"
 	"github.com/medpar/dial/internal/procs"
 	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/tokens"
 	"github.com/medpar/dial/internal/ui"
 )
 
@@ -25,6 +26,9 @@ func cmdKeepAlive(args []string) {
 	c.SyncCodexWindows()
 	c.FollowExternalChanges(context.Background())
 	res := c.KeepAlive(context.Background())
+	// Index new token usage while the apps' own transcripts still exist
+	// (Claude Code, for one, deletes old ones); a busy index is left alone.
+	_, _ = tokens.RefreshLocal(context.Background(), tokens.Options{Workers: 2}, 0)
 	if o.has("json") {
 		printJSON(res)
 		return
@@ -190,7 +194,7 @@ func cmdCompletion(args []string) {
 	if len(args) > 0 {
 		shell = args[0]
 	}
-	cmds := "status use claude codex agy antigravity next best reload add login import ls rename edit cooldown reorder rm prune run env open show desktop remote usage watch waybar keepalive follow doctor config completion version help"
+	cmds := "status use claude codex agy antigravity next best reload add login import ls rename edit cooldown reorder rm prune run env open show desktop remote usage tokens watch waybar keepalive follow doctor config completion version help"
 	switch shell {
 	case "bash":
 		fmt.Printf(`_dial() {
@@ -245,6 +249,7 @@ _dial() {
     'desktop:Manage desktop app sign-ins'
     'remote:Manage VPS remotes'
     'usage:Fetch usage limits'
+    'tokens:Token and cost history'
     'watch:Live terminal dashboard'
     'keepalive:Refresh idle logins and prune expired'
     'follow:Sync external login changes'
@@ -261,6 +266,7 @@ _dial() {
         reload) compadd antigravity codex ;;
         remote) compadd add rm ls discover status install seed use rm-account sync ;;
         desktop) compadd status add login use where show close ;;
+        tokens) compadd sync daily models accounts apps projects machines sessions export prices plan label settings connect disconnect import-csv imports ;;
       esac
       ;;
   esac

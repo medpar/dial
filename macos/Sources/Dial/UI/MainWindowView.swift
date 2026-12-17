@@ -104,6 +104,8 @@ struct MainWindowView: View {
                 }
 
                 Section {
+                    Label("Tokens & Cost", systemImage: "chart.bar.xaxis")
+                        .tag(ManagerSection.tokens)
                     Label("Activity", systemImage: "clock")
                         .tag(ManagerSection.activity)
                 }
@@ -138,7 +140,7 @@ struct MainWindowView: View {
         case .server(let name):
             if st.remotes?.contains(where: { $0.name == name }) == true { return section }
             return .activity
-        case .activity:
+        case .activity, .tokens:
             return section
         }
     }
@@ -160,6 +162,8 @@ struct MainWindowView: View {
             }
         case .activity?:
             ActivityView(store: store)
+        case .tokens?:
+            TokensView(store: store, tokens: store.tokens)
         default:
             if store.status == nil {
                 ProgressView().controlSize(.small)

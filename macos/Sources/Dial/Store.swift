@@ -23,6 +23,7 @@ enum ManagerSection: Hashable {
     case server(String)
     case remotes
     case activity
+    case tokens
 }
 
 /// Active native task running via `--stream-json` (add account, renew, Claude
@@ -83,6 +84,7 @@ final class Store: ObservableObject {
     @Published var selectedProvider: ProviderKind = .claude
     @Published var managerSection: ManagerSection = .provider(.claude)
     @Published var activeTask: StreamTaskState?
+    let tokens = TokenStore()
 
     @Published var remoteChecks: [RemoteCheck] = []
     @Published var remotesLoading = false

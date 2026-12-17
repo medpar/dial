@@ -28,7 +28,7 @@ enum DialClient {
         return env
     }
 
-    static func run(_ args: [String], timeout: TimeInterval = 90) async throws -> Data {
+    static func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 90) async throws -> Data {
         try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let p = Process()
@@ -38,10 +38,17 @@ enum DialClient {
                 let out = Pipe(), err = Pipe()
                 p.standardOutput = out
                 p.standardError = err
-                p.standardInput = FileHandle.nullDevice
+                let input = stdin.map { _ in Pipe() }
+                p.standardInput = input ?? FileHandle.nullDevice
                 do { try p.run() } catch {
                     cont.resume(throwing: Failure(message: "Cannot run dial: \(error.localizedDescription)"))
                     return
+                }
+                if let input, let stdin {
+                    // Secrets go through a pipe, never the argument list.
+                    _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    try? input.fileHandleForWriting.write(contentsOf: stdin)
+                    try? input.fileHandleForWriting.close()
                 }
                 let timer = DispatchWorkItem { if p.isRunning { p.terminate() } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)

@@ -62,6 +62,14 @@ REMOTES (VPS)
   dial remote rm-account <name> <provider> <key>
   dial remote sync [name]
 
+TOKENS & COST
+  dial tokens                         every token spent, by provider/model/account
+  dial tokens sync                    re-read logs, remotes and connected APIs
+  dial tokens daily|models|accounts|apps|projects|sessions|export
+  dial tokens plan <account> --name X --price N   set a subscription
+  dial tokens connect anthropic|openai            add official API history
+  dial tokens import-csv <file>       import a Claude Team spend report
+
 SYSTEM
   dial usage [account…] [--refresh]   usage only
   dial watch [--interval 60]          live terminal dashboard
@@ -138,6 +146,8 @@ func main() {
 		cmdRemoteAgent(rest)
 	case "usage":
 		cmdUsage(rest)
+	case "tokens", "tok", "spend":
+		cmdTokens(rest)
 	case "watch", "top":
 		cmdWatch(rest)
 	case "waybar", "bar":

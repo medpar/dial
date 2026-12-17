@@ -13,6 +13,15 @@
   <img src="docs/assets/menubar.png" width="424" alt="Dial menu bar popover">
 </p>
 
+## What's new in v1.2
+
+- **Tokens & Cost dashboard** in the Dial window: every token you have spent with Claude, Codex, Antigravity and Gemini CLI, back to the oldest log on disk. It shows a live counter (last hour, last 5 hours, today), totals with deltas, a stacked chart over time, breakdowns by provider, model, account, app, machine and project, the input/cache/output mix with what caching saved, a one-year calendar, an hour-of-week heatmap, top sessions and insights.
+- **Cost two ways:** API-equivalent cost at each provider's list prices, and what your subscriptions cost, prorated by day, so you can see how much each plan returns. Plans are detected from your accounts. You can edit them, set start and end dates, or mark an account as having no plan. Costs show in USD or EUR (ECB daily rate).
+- **Servers included:** `dial tokens sync` pulls usage from your VPS hosts over SSH, incrementally, and removes duplicates.
+- **Official sources:** connect an Anthropic or OpenAI Admin API key (stored in the Keychain) to add your organization's API usage and billed cost, or import the Claude Team spend CSV.
+- **History kept:** Dial keeps what it has read in `~/.dial/tokens`, so usage stays even after the apps delete old transcripts.
+- Nothing is added to the menu bar or the popover.
+
 ## What's new in v1.1
 
 - **Rebuilt Dial window:** a native sidebar with every account grouped by provider, servers and activity. Each page shows one thing: an account's usage and app window, a server's accounts, or setup problems. Labels, pins, pauses and the rest live in each account's More menu.
@@ -89,6 +98,32 @@ dial remote status vps
 
 Each VPS keeps its own independent OAuth token family per account (via **Set Up / Seed**), so refreshing on your Mac never logs out your VPS. After seeding, switching sends only the account key — no secrets cross the wire.
 
+## Tokens & Cost
+
+Open the Dial window and choose **Tokens & Cost** in the sidebar. Dial reads the logs each app already keeps:
+
+| Source | Where |
+|---|---|
+| Claude Code and Claude Desktop | `~/.claude/projects` (and `CLAUDE_CONFIG_DIR`) |
+| Codex CLI and Codex app | `~/.codex/sessions` and `archived_sessions` (`.jsonl` and `.jsonl.zst`) |
+| Antigravity | `~/.gemini/antigravity*/conversations` (needs `sqlite3`) |
+| Gemini CLI | `~/.gemini/tmp/*/chats` |
+| Servers | the same logs on each `dial remote`, read over SSH |
+| Anthropic / OpenAI organizations | Admin API usage and cost reports, with an Admin key |
+| Claude Team seats | the spend CSV exported from claude.ai › Analytics |
+
+Usage is attributed to the account that made it: from the logs where they say, otherwise from Dial's own switch history. Usage Dial can't place shows as *Unattributed*, and you can count it towards an account (`dial tokens assign`). Personal Claude, ChatGPT and Gemini plans have no usage-history API, so local logs are the only record of that usage.
+
+```text
+dial tokens                         summary
+dial tokens sync [--full]           read new logs, servers and connected APIs
+dial tokens daily | models | accounts | apps | projects | machines | sessions
+dial tokens export                  CSV of every day × provider × app × machine × account × model × project
+dial tokens plan <account> --name "Claude Max 5x" --price 100 [--since 2026-01-01]
+dial tokens connect anthropic|openai   (Admin key on stdin)
+dial tokens import-csv <spend-report.csv>
+```
+
 ## CLI Reference
 
 ```text
@@ -110,6 +145,7 @@ dial open <account>                 dial show <account>
 dial desktop [status|add|login|use|where|show|close]
 
 dial remote add|rm|ls|discover|status|install|seed|use|rm-account|sync
+dial tokens [sync|daily|models|accounts|sessions|export|plan|label|assign|connect|import-csv]
 dial usage | watch | waybar | keepalive | follow | doctor | config | completion
 ```
 
@@ -117,7 +153,7 @@ Most commands accept `--json`. Long-running commands (`add`, `login`, `desktop a
 
 ## Architecture & Security
 
-- **Tiny footprint:** dependency-free Go static CLI + native SwiftUI/AppKit macOS app. No Electron, no resident background daemon, no telemetry. The popover and manager window release their SwiftUI view trees when closed.
+- **Tiny footprint:** static Go CLI (one dependency, `klauspost/compress`, for Codex's zstd logs) + native SwiftUI/AppKit macOS app. No Electron, no resident background daemon, no telemetry. The token dashboard only reaches the network for your own servers (SSH), the provider APIs you connect, and the ECB's public exchange-rate feed when costs are shown in euros. The popover and manager window release their SwiftUI view trees when closed.
 - **Single source of truth:** all vault, token-refresh, switching, and remote logic lives in `dial` under `~/.dial` (dirs `0700`, files `0600`, serialized via `flock`).
 - **Keychain safety:** reads and writes macOS Keychain via `/usr/bin/security` (stdin `-i`, in-place `-U`, byte-for-byte read-back verification) so Claude Code and `agy` keep their ACLs without extra prompts.
 

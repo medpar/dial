@@ -22,6 +22,7 @@ import (
 	"github.com/medpar/dial/internal/paths"
 	"github.com/medpar/dial/internal/procs"
 	"github.com/medpar/dial/internal/state"
+	"github.com/medpar/dial/internal/tokens"
 	"github.com/medpar/dial/internal/usage"
 	"github.com/medpar/dial/internal/vault"
 )
@@ -654,6 +655,7 @@ func (c *Core) Use(ctx context.Context, prof vault.Profile) error {
 		s.Active[string(prof.Provider)] = prof.ID
 		s.Switched[string(prof.Provider)] = now
 	})
+	tokens.RecordSwitch(string(prof.Provider), prof.Key(), now)
 	state.LogEvent(state.Event{
 		At:       now,
 		Kind:     "switch",
