@@ -20,6 +20,7 @@
 - **Servers included:** `dial tokens sync` pulls usage from your VPS hosts over SSH, incrementally, and removes duplicates.
 - **Official sources:** connect an Anthropic or OpenAI Admin API key (stored in the Keychain) to add your organization's API usage and billed cost, or import the Claude Team spend CSV.
 - **History kept:** Dial keeps what it has read in `~/.dial/tokens`, so usage stays even after the apps delete old transcripts.
+- **Tracks in the background** (v1.2.2): while Dial runs it reads new logs, servers and connected APIs about every 30 minutes, as a low-priority macOS background activity. The live view refreshes only while the window is on screen. Turn it off in Tokens & Cost › Data.
 - Nothing is added to the menu bar or the popover.
 
 ## What's new in v1.1
@@ -112,11 +113,14 @@ Open the Dial window and choose **Tokens & Cost** in the sidebar. Dial reads the
 | Anthropic / OpenAI organizations | Admin API usage and cost reports, with an Admin key |
 | Claude Team seats | the spend CSV exported from claude.ai › Analytics |
 
+Dial keeps the history current on its own: about every 30 minutes it reads new logs, pulls servers and calls connected APIs (at most hourly), at background priority, at a moment macOS picks. On servers, the 3-hourly `dial keepalive` cron also indexes new logs, so nothing is lost while the Mac is off.
+
 Usage is attributed to the account that made it: from the logs where they say, otherwise from Dial's own switch history. Usage Dial can't place shows as *Unattributed*, and you can count it towards an account (`dial tokens assign`). Personal Claude, ChatGPT and Gemini plans have no usage-history API, so local logs are the only record of that usage.
 
 ```text
 dial tokens                         summary
 dial tokens sync [--full]           read new logs, servers and connected APIs
+dial tokens sync --background       the app's periodic sync: 2 threads, APIs at most hourly
 dial tokens daily | models | accounts | apps | projects | machines | sessions
 dial tokens export                  CSV of every day × provider × app × machine × account × model × project
 dial tokens plan <account> --name "Claude Max 5x" --price 100 [--since 2026-01-01]

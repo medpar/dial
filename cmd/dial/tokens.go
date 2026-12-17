@@ -24,7 +24,7 @@ const tokensUsage = `dial tokens — every LLM token you spent, from the apps' o
 
   dial tokens [--days N]              summary (refreshes the local index first)
   dial tokens --json [--cached]       dashboard data for the app
-  dial tokens sync [--full] [--no-remotes] [--no-official] [--stream-json]
+  dial tokens sync [--full] [--background] [--no-remotes] [--no-official] [--stream-json]
   dial tokens daily [--days 30]       tokens and cost per day
   dial tokens models|accounts|apps|projects|machines [--days N]
   dial tokens sessions [--limit 20]   most expensive sessions
@@ -100,7 +100,7 @@ func loadDashboard(ctx context.Context, cached bool) *tokens.Dashboard {
 	if cached {
 		idx = tokens.LoadIndex()
 	} else {
-		idx, _ = tokens.RefreshLocal(ctx, tokens.Options{}, 4*time.Second)
+		idx, _ = tokens.RefreshLocal(ctx, tokens.Options{Lazy: true}, 4*time.Second)
 	}
 	s := tokens.LoadSettings()
 	var remotes []*tokens.RemoteCache
@@ -131,9 +131,16 @@ func tokensSync(o opts) {
 		}
 	}
 	start := time.Now()
+	// --background is the app's periodic sync: two parser threads, and the
+	// providers' APIs at most once an hour.
+	background := o.has("background")
+	workers, apiAge := 0, time.Duration(0)
+	if background {
+		workers, apiAge = 2, time.Hour
+	}
 	say("Reading local logs")
 	lastPct := -1
-	idx, err := tokens.RefreshLocal(ctx, tokens.Options{Full: o.has("full"), Progress: func(p tokens.Progress) {
+	idx, err := tokens.RefreshLocal(ctx, tokens.Options{Full: o.has("full"), Workers: workers, Progress: func(p tokens.Progress) {
 		if p.Phase != "parse" || p.TotalBytes == 0 {
 			return
 		}
@@ -167,7 +174,7 @@ func tokensSync(o opts) {
 		}
 	}
 	if !o.has("no-official") {
-		for _, err := range tokens.SyncOfficial(ctx, say) {
+		for _, err := range tokens.SyncOfficial(ctx, say, apiAge) {
 			problems = append(problems, err.Error())
 		}
 	}
@@ -779,7 +786,7 @@ func tokensConnect(o opts) {
 		if !o.has("json") {
 			fmt.Fprintln(os.Stderr, ui.Dim(m))
 		}
-	})
+	}, 0)
 	if o.has("json") {
 		var msgs []string
 		for _, e := range errs {

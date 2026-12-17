@@ -1,8 +1,9 @@
 import AppKit
 import Foundation
 
-/// Loads `dial tokens --json` and runs token commands. It refreshes only
-/// while the dashboard is on screen: the local index costs ~0.1 s to update.
+/// Loads `dial tokens --json` and runs token commands. The live refresh runs
+/// only while the dashboard is actually on screen; in the background a
+/// low-priority sync every ~30 minutes keeps the history complete.
 @MainActor
 final class TokenStore: ObservableObject {
     @Published var dashboard: TokenDashboard?
@@ -12,44 +13,55 @@ final class TokenStore: ObservableObject {
     @Published var lastError: String?
     @Published var settings: TokSettings?
     @Published var updatedAt: Date?
+    /// Background tracking (on unless turned off in Data).
+    @Published private(set) var backgroundOn = UserDefaults.standard.object(forKey: Keys.background) as? Bool ?? true
+    /// When logs, servers and APIs were last read (survives relaunches).
+    @Published private(set) var lastChecked = UserDefaults.standard.object(forKey: Keys.lastSync) as? Date
 
     /// Called with a message for the window's toast.
     var onToast: ((String, Bool) -> Void)?
 
     private var timer: Timer?
     private var visible = 0
-    private var lastSync: Date?
     private var syncHandle: DialClient.StreamHandle?
     private var generation = 0
+    private var activity: NSBackgroundActivityScheduler?
+    private var backgroundRunning = false
+    private var releaseTask: Task<Void, Never>?
+    private weak var window: NSWindow?
+    private var occlusionObserver: NSObjectProtocol?
 
     private static let liveInterval: TimeInterval = 20
     private static let syncInterval: TimeInterval = 15 * 60
+    static let backgroundInterval: TimeInterval = 30 * 60
+    /// How long a closed dashboard stays in memory.
+    private static let keepAfterClose: UInt64 = 180
+
+    private enum Keys {
+        static let background = "tokens.background"
+        static let lastSync = "tokens.lastSync"
+    }
 
     // MARK: Lifecycle
 
     func appear() {
         visible += 1
         guard visible == 1 else { return }
+        releaseTask?.cancel()
+        releaseTask = nil
         Task {
             if dashboard == nil { await load(cached: true) }
-            if lastSync.map({ Date().timeIntervalSince($0) > Self.syncInterval }) ?? true {
-                sync()
+            if isStale(Self.syncInterval) {
+                sync(auto: true)
             } else {
                 await load(cached: false)
             }
         }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.liveInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, !self.syncing else { return }
-                if let last = self.lastSync, Date().timeIntervalSince(last) > Self.syncInterval {
-                    self.sync()
-                } else {
-                    await self.load(cached: false)
-                }
-            }
+            Task { @MainActor in self?.tick() }
         }
-        timer?.tolerance = 4
+        timer?.tolerance = 5
     }
 
     func disappear() {
@@ -57,6 +69,107 @@ final class TokenStore: ObservableObject {
         guard visible == 0 else { return }
         timer?.invalidate()
         timer = nil
+        // Free the dashboard a while after the window closes; reopening reads
+        // it back from the index in about a tenth of a second.
+        releaseTask?.cancel()
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.keepAfterClose * 1_000_000_000)
+            guard let self, !Task.isCancelled, self.visible == 0 else { return }
+            self.dashboard = nil
+            self.updatedAt = nil
+        }
+    }
+
+    /// The window showing the dashboard, so refreshes pause while it's hidden.
+    func attach(window: NSWindow?) {
+        guard window !== self.window else { return }
+        if let o = occlusionObserver {
+            NotificationCenter.default.removeObserver(o)
+            occlusionObserver = nil
+        }
+        self.window = window
+        guard let window else { return }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.occlusionChanged() }
+        }
+    }
+
+    /// False while the window is minimized, covered, on another Space or the
+    /// display sleeps.
+    private var onScreen: Bool { window?.occlusionState.contains(.visible) ?? true }
+
+    private func tick() {
+        guard visible > 0, onScreen, !syncing, !backgroundRunning else { return }
+        if isStale(Self.syncInterval) {
+            sync(auto: true)
+        } else {
+            Task { await load(cached: false) }
+        }
+    }
+
+    private func occlusionChanged() {
+        // Back on screen after missing a refresh: catch up now.
+        guard visible > 0, onScreen, let at = updatedAt, Date().timeIntervalSince(at) > Self.liveInterval else { return }
+        tick()
+    }
+
+    private func isStale(_ age: TimeInterval) -> Bool {
+        lastChecked.map { Date().timeIntervalSince($0) > age } ?? true
+    }
+
+    private func markChecked() {
+        let now = Date()
+        lastChecked = now
+        UserDefaults.standard.set(now, forKey: Keys.lastSync)
+    }
+
+    // MARK: Background tracking
+
+    /// Reads new logs, servers and connected APIs about every 30 minutes
+    /// while Dial runs, window or not. macOS picks the moment and holds the
+    /// work back on low battery, under thermal pressure or heavy use; dial
+    /// itself runs at background priority and exits when done.
+    func startBackground() {
+        activity?.invalidate()
+        activity = nil
+        guard backgroundOn else { return }
+        let a = NSBackgroundActivityScheduler(identifier: (Bundle.main.bundleIdentifier ?? "dial") + ".tokens-sync")
+        a.repeats = true
+        a.interval = Self.backgroundInterval
+        a.tolerance = Self.backgroundInterval / 2
+        a.qualityOfService = .background
+        a.schedule { [weak self] done in
+            Task { @MainActor in
+                await self?.backgroundSync()
+                done(.finished)
+            }
+        }
+        activity = a
+        // Catch up shortly after launch if the Mac was off or Dial wasn't running.
+        if isStale(Self.backgroundInterval) {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
+                await self?.backgroundSync()
+            }
+        }
+    }
+
+    func setBackground(_ on: Bool) {
+        backgroundOn = on
+        UserDefaults.standard.set(on, forKey: Keys.background)
+        startBackground()
+    }
+
+    private func backgroundSync() async {
+        // Skip when a sync ran in the last 10 minutes (the dashboard was open).
+        guard backgroundOn, !syncing, !backgroundRunning, isStale(Self.backgroundInterval / 3) else { return }
+        backgroundRunning = true
+        defer { backgroundRunning = false }
+        _ = try? await DialClient.run(["tokens", "sync", "--background"], timeout: 600, qos: .background)
+        markChecked()
+        if visible > 0 { await load(cached: true) }
     }
 
     // MARK: Loading
@@ -81,12 +194,14 @@ final class TokenStore: ObservableObject {
     }
 
     /// Re-reads every log, pulls servers and connected APIs, then reloads.
-    func sync(full: Bool = false) {
-        guard !syncing else { return }
+    /// Automatic syncs call the providers' APIs at most hourly.
+    func sync(full: Bool = false, auto: Bool = false) {
+        guard !syncing, !backgroundRunning else { return }
         syncing = true
         syncText = full ? "Rebuilding the token index…" : "Reading logs…"
         var args = ["tokens", "sync"]
         if full { args.append("--full") }
+        if auto { args.append("--background") }
         syncHandle = DialClient.startStream(args, onEvent: { [weak self] ev in
             guard let self else { return }
             switch ev.event {
@@ -102,7 +217,7 @@ final class TokenStore: ObservableObject {
             self.syncing = false
             self.syncText = nil
             self.syncHandle = nil
-            self.lastSync = Date()
+            self.markChecked()
             Task { await self.load(cached: true) }
         })
     }

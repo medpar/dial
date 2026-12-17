@@ -298,6 +298,7 @@ type FX struct {
 	Date      string    `json:"date"`
 	USDPerEUR float64   `json:"usd_per_eur"`
 	Fetched   time.Time `json:"fetched_at"`
+	Tried     time.Time `json:"tried_at,omitempty"`
 }
 
 func fxPath() string { return filepath.Join(Dir(), "fx.json") }
@@ -307,11 +308,15 @@ func fxPath() string { return filepath.Join(Dir(), "fx.json") }
 func LoadFX(network bool) (FX, bool) {
 	var fx FX
 	_ = fsutil.ReadJSON(fxPath(), &fx)
-	if network && time.Since(fx.Fetched) > 12*time.Hour {
+	// Offline, a failed download waits an hour before the next try instead
+	// of holding up every dashboard load.
+	if network && time.Since(fx.Fetched) > 12*time.Hour && time.Since(fx.Tried) > time.Hour {
 		if fresh, err := fetchECB(); err == nil {
 			fx = fresh
-			_ = fsutil.WriteJSON(fxPath(), fx, 0o600)
+		} else {
+			fx.Tried = time.Now().UTC()
 		}
+		_ = fsutil.WriteJSON(fxPath(), fx, 0o600)
 	}
 	return fx, fx.USDPerEUR > 0
 }

@@ -28,10 +28,14 @@ enum DialClient {
         return env
     }
 
-    static func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 90) async throws -> Data {
+    /// `qos: .background` runs dial throttled, on efficiency cores, for
+    /// work nobody is waiting on.
+    static func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 90,
+                    qos: QualityOfService = .userInitiated) async throws -> Data {
         try await withCheckedThrowingContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: qos == .background ? .background : .userInitiated).async {
                 let p = Process()
+                p.qualityOfService = qos
                 p.executableURL = URL(fileURLWithPath: binary)
                 p.arguments = args
                 p.environment = environment()

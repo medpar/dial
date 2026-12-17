@@ -1,7 +1,9 @@
 package tokens
 
 import (
+	"context"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -293,5 +295,62 @@ func TestBuildDedupesAcrossFiles(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestLazyRefreshDefersSave(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DIAL_HOME", filepath.Join(home, ".dial"))
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "DIAL_GEMINI_DIR", "DIAL_CLAUDE_DESKTOP_DATA", "DIAL_CODEX_DESKTOP_DATA", "DIAL_ANTIGRAVITY_DESKTOP_DATA"} {
+		t.Setenv(k, "")
+	}
+	dir := filepath.Join(home, ".claude", "projects", "-p")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "s.jsonl")
+	line := func(n int) string {
+		return fmt.Sprintf(`{"type":"assistant","sessionId":"s","timestamp":"2026-12-01T10:00:0%dZ","requestId":"req_%d","message":{"id":"msg_%d","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5}}}`+"\n", n, n, n)
+	}
+	appendLine := func(n int) {
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString(line(n))
+		f.Close()
+	}
+	records := func(idx *Index) (n int) {
+		for _, fe := range idx.Files {
+			n += len(fe.Recs)
+		}
+		return n
+	}
+	ctx := context.Background()
+	appendLine(1)
+	if _, err := RefreshLocal(ctx, Options{}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	st1, err := os.Stat(indexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A recent index isn't rewritten, but the new line is still read.
+	appendLine(2)
+	idx, _ := RefreshLocal(ctx, Options{Lazy: true}, time.Second)
+	st2, _ := os.Stat(indexPath())
+	if records(idx) != 2 || !st2.ModTime().Equal(st1.ModTime()) {
+		t.Fatalf("lazy refresh: %d records, saved=%v; want 2 records, not saved", records(idx), !st2.ModTime().Equal(st1.ModTime()))
+	}
+	if n := records(LoadIndex()); n != 1 {
+		t.Fatalf("saved index has %d records, want 1", n)
+	}
+	// Once the saved index is old enough, a lazy refresh writes it.
+	old := time.Now().Add(-2 * lazySave)
+	_ = os.Chtimes(indexPath(), old, old)
+	idx, _ = RefreshLocal(ctx, Options{Lazy: true}, time.Second)
+	if n := records(LoadIndex()); records(idx) != 2 || n != 2 {
+		t.Fatalf("after %s: %d in memory, %d saved; want 2 and 2", lazySave, records(idx), n)
 	}
 }

@@ -47,6 +47,7 @@ struct TokensView: View {
             tokens.appear()
         }
         .onDisappear { tokens.disappear() }
+        .background(WindowReader { tokens.attach(window: $0) })
         .sheet(item: $planTarget) { t in
             PlanSheet(target: t, catalog: tokens.settings?.catalog ?? []) { action in
                 planTarget = nil
@@ -863,6 +864,10 @@ private struct DataRows: View {
     let connect: (String) -> Void
 
     var body: some View {
+        Toggle(isOn: Binding(get: { tokens.backgroundOn }, set: { tokens.setBackground($0) })) {
+            Text("Track in the background")
+            Text(backgroundDetail)
+        }
         ForEach(d.sources ?? [], id: \.key) { src in
             LabeledContent {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -921,6 +926,15 @@ private struct DataRows: View {
             Label(w, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
         }
         .task { if tokens.settings == nil { await tokens.loadSettings() } }
+    }
+
+    private var backgroundDetail: String {
+        guard tokens.backgroundOn else { return "Off: servers and APIs update only while this page is open" }
+        var s = "About every \(Int(TokenStore.backgroundInterval / 60)) minutes at low priority, while Dial runs"
+        if let at = tokens.lastChecked {
+            s += " · last checked " + at.formatted(.relative(presentation: .named))
+        }
+        return s
     }
 
     @ViewBuilder
@@ -984,5 +998,28 @@ private struct DataRows: View {
         if let f = im.from, let t = im.to, !f.isEmpty { parts.append("\(f) – \(t)") }
         if let i = im.totals.input, let o = im.totals.output { parts.append("\(TokFmt.tokens(i)) in · \(TokFmt.tokens(o)) out") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Hands the store the window the dashboard is in, so refreshes pause while
+/// it's hidden.
+private struct WindowReader: NSViewRepresentable {
+    let onChange: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> ReaderView {
+        let v = ReaderView()
+        v.onChange = onChange
+        return v
+    }
+
+    func updateNSView(_ nsView: ReaderView, context: Context) {}
+
+    final class ReaderView: NSView {
+        var onChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onChange?(window)
+        }
     }
 }

@@ -218,12 +218,20 @@ func (o *Official) addToFacts(add func(r Rec, plat, app, acct string)) {
 }
 
 // SyncOfficial downloads new history for every connected provider.
-func SyncOfficial(ctx context.Context, progress func(string)) []error {
+// SyncOfficial downloads the usage reports of the connected providers. A
+// provider that synced without error less than minAge ago is skipped, so
+// frequent background syncs don't call the APIs every time.
+func SyncOfficial(ctx context.Context, progress func(string), minAge time.Duration) []error {
 	var errs []error
 	for _, p := range []string{ProviderAnthropic, ProviderOpenAI} {
 		key, ok := AdminKey(p)
 		if !ok {
 			continue
+		}
+		if minAge > 0 {
+			if s := loadSource(p); s != nil && s.Error == "" && time.Since(s.Synced) < minAge {
+				continue
+			}
 		}
 		if progress != nil {
 			progress("Downloading " + map[string]string{ProviderAnthropic: "Anthropic", ProviderOpenAI: "OpenAI"}[p] + " usage history")

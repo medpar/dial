@@ -151,6 +151,7 @@ final class Store: ObservableObject {
         }
         schedule()
         scheduleKeepAlive()
+        tokens.startBackground()
     }
 
     func handleWake() {

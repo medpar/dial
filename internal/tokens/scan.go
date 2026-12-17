@@ -107,7 +107,13 @@ type Options struct {
 	Full     bool // drop the index and parse everything again
 	Workers  int
 	Progress func(Progress)
+	// Lazy skips writing the index when it was saved less than lazySave
+	// ago: the next pass re-reads only the lines appended since, so the
+	// live dashboard doesn't rewrite the whole file every few seconds.
+	Lazy bool
 }
+
+const lazySave = 5 * time.Minute
 
 type cand struct {
 	path, source, profile string
@@ -576,6 +582,11 @@ func RefreshLocal(ctx context.Context, opt Options, wait time.Duration) (*Index,
 	defer l.Release()
 	idx := LoadIndex()
 	changed, err := idx.Refresh(ctx, opt)
+	if changed && opt.Lazy {
+		if st, serr := os.Stat(indexPath()); serr == nil && time.Since(st.ModTime()) < lazySave {
+			changed = false
+		}
+	}
 	if changed {
 		if serr := idx.Save(); serr != nil && err == nil {
 			err = serr
