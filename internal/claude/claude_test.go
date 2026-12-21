@@ -34,8 +34,8 @@ func TestParseLimits(t *testing.T) {
 	if w[1].Label != "Weekly" {
 		t.Fatalf("weekly: %+v", w[1])
 	}
-	if w[2].Label != "Weekly · Fable" || w[2].ResetsAt != nil {
-		t.Fatalf("inactive scoped window should have no reset: %+v", w[2])
+	if w[2].Label != "Weekly · Fable" || w[2].ResetsAt == nil {
+		t.Fatalf("inactive window should keep its reset: %+v", w[2])
 	}
 }
 

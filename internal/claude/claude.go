@@ -475,10 +475,9 @@ func parseLimits(data json.RawMessage) []usage.Window {
 		default:
 			w.Key, w.Label = l.Kind, strings.ReplaceAll(l.Kind, "_", " ")
 		}
-		// An inactive window has not started; its reset time is meaningless.
-		if l.IsActive == nil || *l.IsActive {
-			w.ResetsAt = parseTime(l.ResetsAt)
-		}
+		// is_active marks the limit currently binding, not whether the
+		// window has started: every window carries a real reset time.
+		w.ResetsAt = parseTime(l.ResetsAt)
 		out = append(out, w)
 	}
 	return out

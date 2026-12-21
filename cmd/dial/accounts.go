@@ -271,16 +271,25 @@ func cmdCooldown(args []string) {
 		p.CooldownUntil = nil
 	} else if val == "reset" {
 		r, ok := usage.LoadCache().Get(p.Ref())
-		var soonest *time.Time
+		// Pause until every exhausted window has reset; with none
+		// exhausted, until the soonest reset.
+		var soonest, blocked *time.Time
 		if ok {
 			for _, w := range r.Windows {
-				if w.ResetsAt != nil && w.ResetsAt.After(time.Now()) {
-					if soonest == nil || w.ResetsAt.Before(*soonest) {
-						t := *w.ResetsAt
-						soonest = &t
-					}
+				if w.ResetsAt == nil || !w.ResetsAt.After(time.Now()) {
+					continue
+				}
+				t := *w.ResetsAt
+				if w.UsedPercent >= 100 && (blocked == nil || t.After(*blocked)) {
+					blocked = &t
+				}
+				if soonest == nil || t.Before(*soonest) {
+					soonest = &t
 				}
 			}
+		}
+		if blocked != nil {
+			soonest = blocked
 		}
 		if soonest == nil {
 			t := time.Now().UTC().Add(3 * time.Hour)
