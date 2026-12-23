@@ -1,3 +1,0 @@
-basicConstraints=CA:FALSE
-extendedKeyUsage=serverAuth
-subjectAltName=DNS:platform.claude.com,DNS:api.anthropic.com,DNS:auth.openai.com,DNS:chatgpt.com,DNS:github.com

@@ -1,0 +1,4 @@
+ca/
+work/
+__pycache__/
+*.log
