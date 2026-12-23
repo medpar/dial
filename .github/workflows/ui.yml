@@ -3,7 +3,7 @@
 name: ui
 on:
   push:
-    branches: [main]
+    branches: [main, claude/ecstatic-pascal-xxymjm]
     paths: [.github/workflows/ui.yml, crates/dial-app/**]
   pull_request:
     paths: [.github/workflows/ui.yml, crates/dial-app/**]
