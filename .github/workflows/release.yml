@@ -3,6 +3,7 @@
 name: release
 on:
   push:
+    branches: [claude/ecstatic-pascal-xxymjm]
     tags: ["v*"]
 jobs:
   linux:
