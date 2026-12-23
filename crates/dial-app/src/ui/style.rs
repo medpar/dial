@@ -12,6 +12,11 @@ pub enum Base {
     Primary,
     Secondary,
     Tertiary,
+    /// The same grays where macOS can't blend them with a blurred window.
+    SecondaryMix,
+    TertiaryMix,
+    /// The symbol of a menu.
+    Menu,
     Accent,
     Link,
     TextBackground,
@@ -37,6 +42,7 @@ const fn base(base: Base) -> Color {
 pub const PRIMARY: Color = base(Base::Primary);
 pub const SECONDARY: Color = base(Base::Secondary);
 pub const TERTIARY: Color = base(Base::Tertiary);
+pub const MENU: Color = base(Base::Menu);
 /// Words on something that blurs what is behind it.
 pub const GLASS_PRIMARY: Color = rgb(0x464646, 0xe9e9e9);
 pub const GLASS_SECONDARY: Color = rgb(0x7f7f7f, 0x7c7c7c);
@@ -64,6 +70,17 @@ pub const fn rgba(light: u32, dark: u32) -> Color {
 }
 
 impl Color {
+    /// The color to use next to others in one text, and in what is faded as a
+    /// whole. macOS blends its grays only when they stand alone.
+    pub fn mix(self) -> Color {
+        let base = match self.base {
+            Base::Secondary if self.alpha == 1.0 => Base::SecondaryMix,
+            Base::Tertiary if self.alpha == 1.0 => Base::TertiaryMix,
+            b => b,
+        };
+        Color { base, ..self }
+    }
+
     pub const fn opacity(self, a: f64) -> Color {
         Color {
             base: self.base,

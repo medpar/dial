@@ -385,6 +385,7 @@ impl Tools {
         add.setToolTip(Some(&s("Add an account or server")));
         add.setImage(image("plus", "Add").as_deref());
         add.setShowsIndicator(true);
+        add.setBordered(true);
         add.setAutovalidates(false);
         let menu = NSMenu::new(mtm);
         let filler = Filler::new(Top::Blank, mtm);
@@ -422,6 +423,7 @@ impl Tools {
 
     fn explain_sidebar(&self) {
         if let Some((toggle, side)) = self.ivars().toggle.borrow().as_ref() {
+            toggle.setBordered(true);
             let words = if side.isCollapsed() {
                 "Show Sidebar"
             } else {

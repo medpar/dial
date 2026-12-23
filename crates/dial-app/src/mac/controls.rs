@@ -115,6 +115,9 @@ impl Control {
                     _ => NSTextField::new(mtm),
                 };
                 set_size(&v, false);
+                if f.look != FieldLook::Search {
+                    v.setTextColor(Some(&NSColor::labelColor()));
+                }
                 if f.look == FieldLook::Row {
                     v.setBordered(false);
                     v.setBezeled(false);

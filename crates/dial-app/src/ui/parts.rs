@@ -84,7 +84,13 @@ pub fn notice(symbol_name: &str, tint: Color, words: &str, action: Option<El>) -
             symbol(symbol_name, 12.0)
                 .weight(Weight::Semibold)
                 .color(tint),
-            text(words).font(SMALL).lines(3).selectable(),
+            // Text that can be selected doesn't blend with the popover, which
+            // a color with any opacity doesn't either.
+            text(words)
+                .font(SMALL)
+                .color(PRIMARY.opacity(0.999))
+                .lines(3)
+                .selectable(),
             spacer(4.0),
             action.map_or(empty(), |a| a.small().priority(1)),
         ],

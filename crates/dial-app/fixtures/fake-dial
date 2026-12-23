@@ -3,6 +3,7 @@
 made-up accounts: same replies every run, nothing real is read or changed."""
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -70,6 +71,10 @@ def status():
             window("c5", "Claude/GPT · 5h", 91, minutes=25),
         ], active=True, email="ag@example.com", plan="google ai pro"),
     ]
+
+    if os.environ.get("DIAL_ALL_TAGS"):
+        for p, color in zip(claude + codex + antigravity, "yellow green teal purple pink red blue".split()):
+            p["color"] = color
 
     def provider(name, title, active, profiles, **more):
         return {

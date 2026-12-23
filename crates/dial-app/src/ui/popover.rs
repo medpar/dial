@@ -240,6 +240,7 @@ impl Popover {
                 .small()
                 .help("Open the Dial window"),
                 symbol("ellipsis.circle", 13.0)
+                    .color(MENU)
                     .frame(21.0, 22.0)
                     .drop_menu(with!(me => move || me.menu()))
                     .help("More")
@@ -635,7 +636,7 @@ impl AccountRow<'_> {
     fn view(&self) -> El {
         let (store, p, kind) = (self.store, self.p, self.kind);
         let key = row_key(p);
-        let body = if self.compact {
+        let mut body = if self.compact {
             self.line()
         } else {
             self.card()
@@ -643,6 +644,11 @@ impl AccountRow<'_> {
         let mut look = self.look(self.ui.hot(&key));
         if p.is_paused() && !p.active {
             look.opacity = 0.7;
+            body.each(&mut |k| match k {
+                Kind::Text(t) => t.spans.iter_mut().for_each(|s| s.color = s.color.mix()),
+                Kind::Symbol(s) => s.color = s.color.mix(),
+                _ => {}
+            });
         }
         let details: Action = {
             let id = p.id.clone();
@@ -1011,8 +1017,9 @@ impl AccountRow<'_> {
             })
         };
         let el = symbol("ellipsis", 13.0)
+            .color(MENU)
             // SwiftUI's menus keep room for an arrow.
-            .pad(0.0, 0.0, 0.0, 6.0)
+            .pad(0.0, 0.0, 0.0, if size >= 25.0 { 6.0 } else { 3.0 })
             .frame(size, size)
             .background(bg, if big { 7.0 } else { 6.0 })
             .drop_menu(menu)

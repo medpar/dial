@@ -139,6 +139,7 @@ impl Sidebar {
             _ => {}
         }
         s.quiet.set(false);
+        self.retint();
     }
 
     fn refresh(&self, row: isize, line: &SideRow) {
@@ -148,12 +149,18 @@ impl Sidebar {
         }
     }
 
-    /// Some titles are paler while the window is in the back.
+    /// Everything is paler while the window is in the back.
     pub fn retint(&self) {
         for i in 0..self.table.numberOfRows() {
             let cell = self.table.viewAtColumn_row_makeIfNecessary(0, i, false);
-            if let Some(c) = cell.and_then(|c| c.downcast::<SideCell>().ok()) {
-                c.tint();
+            match cell.map(|c| c.downcast::<SideCell>()) {
+                Some(Ok(c)) => c.tint(),
+                Some(Err(c)) => {
+                    if let Ok(h) = c.downcast::<HeaderCell>() {
+                        h.tint();
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -294,10 +301,11 @@ fn make(line: Line, mtm: MainThreadMarker) -> Retained<NSView> {
 fn header(title: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let v = HeaderCell::new(mtm);
     let label = plain_label(mtm);
-    let style = font(11.0, Weight::Semibold);
-    label.setAttributedStringValue(&paint::styled(title, style, HEADING));
+    label.setStringValue(&NSString::from_str(title));
+    label.setFont(Some(&paint::font(font(11.0, Weight::Semibold))));
     label.sizeToFit();
     v.addSubview(&label);
+    v.tint();
     Retained::into_super(v)
 }
 
@@ -323,10 +331,27 @@ define_class!(
                 put(self, &l, 12.0, (HEADER - l.frame().size.height) / 2.0);
             }
         }
+
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn moved(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidMoveToWindow];
+            }
+            self.tint();
+        }
     }
 );
 
 impl HeaderCell {
+    fn tint(&self) {
+        let back = self.window().is_some_and(|w| !w.isKeyWindow());
+        let ink = text_ink(TERTIARY, if back { Place::Back } else { Place::Front });
+        let label = self.subviews().firstObject();
+        if let Some(l) = label.and_then(|l| l.downcast::<NSTextField>().ok()) {
+            l.setTextColor(Some(&paint::color(ink)));
+        }
+    }
+
     fn new(mtm: MainThreadMarker) -> Retained<HeaderCell> {
         unsafe { msg_send![HeaderCell::alloc(mtm), init] }
     }
@@ -403,6 +428,14 @@ define_class!(
             }
             self.tint();
         }
+
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn moved(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidMoveToWindow];
+            }
+            self.tint();
+        }
     }
 );
 
@@ -433,18 +466,25 @@ impl SideCell {
         let p = self.ivars();
         let lit = self.backgroundStyle() == NSBackgroundStyle::Emphasized;
         let (icon, text) = p.ink.get();
-        let plain = icon == PRIMARY;
-        let back = self.window().is_some_and(|w| !w.isKeyWindow());
-        let icon = match icon {
-            PRIMARY if lit => WHITE,
-            PRIMARY if back => BACK_ICON,
-            c => deep_icon(c),
+        let place = match self.window() {
+            _ if lit => Place::Lit,
+            Some(w) if !w.isKeyWindow() => match unsafe { self.superview() } {
+                Some(r)
+                    if r.downcast_ref::<NSTableRowView>()
+                        .is_some_and(|r| r.isSelected()) =>
+                {
+                    Place::BackOn
+                }
+                _ => Place::Back,
+            },
+            _ => Place::Front,
         };
-        let text = match text {
-            _ if lit => WHITE,
-            PRIMARY if plain && back => HEADING,
-            c => deep(c),
+        // Pages step back further than accounts.
+        let text = match (text, place) {
+            (PRIMARY, Place::Back | Place::BackOn) if icon == PRIMARY => TERTIARY,
+            (c, _) => c,
         };
+        let (icon, text) = (icon_ink(icon, place), text_ink(text, place));
         // AppKit would turn every symbol white on the selection.
         if let Some(c) = p.icon.cell() {
             c.setBackgroundStyle(NSBackgroundStyle::Normal);
@@ -529,29 +569,61 @@ impl SideCell {
     }
 }
 
+/// What a row is drawn on.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    /// The sidebar of the window in use, and of another one.
+    Front,
+    Back,
+    /// The selection there.
+    Lit,
+    BackOn,
+}
+
 /// Inks as SwiftUI blends them with the sidebar.
-fn deep(c: Color) -> Color {
-    match c {
-        PRIMARY => rgb(0x4a4a4a, 0xebebeb),
-        SECONDARY => rgb(0x757575, 0xb4b4b4),
-        TERTIARY => HEADING,
-        c => c,
-    }
+fn text_ink(c: Color, on: Place) -> Color {
+    let inks = match c {
+        PRIMARY => [
+            rgb(0x4a4a4a, 0xebebeb),
+            rgb(0x474747, 0xe7e7e7),
+            WHITE,
+            rgb(0x3e3e3e, 0xeaeaea),
+        ],
+        SECONDARY => [
+            rgb(0x757575, 0xb4b4b4),
+            rgb(0x6d6d6d, 0x909090),
+            WHITE.opacity(0.7),
+            rgb(0x545454, 0xaaaaaa),
+        ],
+        TERTIARY => [
+            rgb(0xb6b6b6, 0x797979),
+            rgb(0xacacac, 0x555555),
+            WHITE.opacity(0.3),
+            rgb(0x939393, 0x6f6f6f),
+        ],
+        c => return c,
+    };
+    inks[on as usize]
 }
 
-fn deep_icon(c: Color) -> Color {
-    match c {
-        PRIMARY => PLAIN_ICON,
-        TERTIARY if !paint::since_26() => HEADING,
-        SECONDARY | TERTIARY => PALE_ICON,
-        c => c,
-    }
+fn icon_ink(c: Color, on: Place) -> Color {
+    let inks = match c {
+        PRIMARY => [
+            rgb(0x0a7aff, 0x1a94ff),
+            rgb(0xa7c8f0, 0x1b4068),
+            WHITE,
+            rgb(0x91b3db, 0x275277),
+        ],
+        SECONDARY | TERTIARY if paint::since_26() => [
+            rgb(0x757575, 0x9e9e9f),
+            rgb(0xc5c5c5, 0x484848),
+            WHITE,
+            rgb(0xacacac, 0x626262),
+        ],
+        c => return text_ink(c, on),
+    };
+    inks[on as usize]
 }
-
-const HEADING: Color = rgb(0xb6b6b6, 0x797979);
-const PLAIN_ICON: Color = rgb(0x0a7aff, 0x1a94ff);
-const BACK_ICON: Color = rgb(0xa7c8f0, 0x1b4068);
-const PALE_ICON: Color = rgb(0x757575, 0x9e9e9f);
 
 /// From the edge of a row: the middle of its icon, its text, its far end.
 const ICON: f64 = 26.0;

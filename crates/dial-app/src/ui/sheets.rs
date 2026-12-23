@@ -168,6 +168,8 @@ impl TaskSheet {
     }
 }
 
+const ARROW: Color = rgba(0x0000_0042, 0xffff_ffff);
+
 /// A chevron and a label that show or hide what follows.
 pub fn disclosure(open: bool, label: El, ui: &Rc<Ui>, state: &Rc<Cell<bool>>) -> El {
     let name = if open {
@@ -182,7 +184,7 @@ pub fn disclosure(open: bool, label: El, ui: &Rc<Ui>, state: &Rc<Cell<bool>>) ->
         vec![
             symbol(name, 9.0)
                 .weight(Weight::Semibold)
-                .color(TERTIARY)
+                .color(ARROW)
                 .frame(8.0, 12.0),
             label,
         ],

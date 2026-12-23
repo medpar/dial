@@ -96,8 +96,9 @@ pub fn form(sections: Vec<Section>) -> El {
             parts.push(group(rows));
         }
         parts.extend(s.footer.map(|f| match s.flush {
+            true if crate::sys::since_26() => f.pad(0.0, 0.0, 0.0, ROW),
             true => f,
-            false if crate::sys::since_26() => beside(f, Align::End),
+            false if crate::sys::since_26() => f.wide(Align::End).pad(0.0, 0.0, 0.0, ROW),
             false => f.wide(Align::End).pad(0.0, ROW, 0.0, 0.0),
         }));
         out.push(

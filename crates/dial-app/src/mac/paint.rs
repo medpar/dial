@@ -7,6 +7,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::Message;
 use objc2_app_kit::*;
+use objc2_core_foundation::CFAttributedString;
+use objc2_core_text::{CTLine, CTLineTruncationType};
 use objc2_foundation::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -32,9 +34,9 @@ pub fn color(c: Color) -> Retained<NSColor> {
 
 fn make_color(c: Color) -> Retained<NSColor> {
     let named = match c.base {
-        Base::Primary => NSColor::labelColor(),
-        Base::Secondary => NSColor::secondaryLabelColor(),
-        Base::Tertiary => NSColor::tertiaryLabelColor(),
+        Base::Primary | Base::Menu => NSColor::labelColor(),
+        Base::Secondary | Base::SecondaryMix => NSColor::secondaryLabelColor(),
+        Base::Tertiary | Base::TertiaryMix => NSColor::tertiaryLabelColor(),
         Base::Accent => NSColor::controlAccentColor(),
         Base::Link => NSColor::linkColor(),
         Base::TextBackground => NSColor::textBackgroundColor(),
@@ -63,12 +65,18 @@ fn make_color(c: Color) -> Retained<NSColor> {
     dynamic(move |a| {
         let dark = is_dark(a);
         let fixed = match c.base {
-            Base::Caution | Base::Limit => true,
+            Base::Caution | Base::Limit | Base::Secondary | Base::Tertiary => true,
             Base::Primary => c.alpha < 1.0 && !dark,
             _ => false,
         };
-        if let Some((l, d)) = blurred(c.base).filter(|_| is_blurred(a)) {
-            return hex(if dark { d } else { l } << 8 | 0xff, c.alpha);
+        let mixed = match c.base {
+            Base::SecondaryMix => Some(if dark { 0xffff_ffa5 } else { 0x0000_0087 }),
+            Base::TertiaryMix => Some(if dark { 0xffff_ff56 } else { 0x0000_0045 }),
+            Base::Menu if dark => Some(0xffff_ffff),
+            b => blurred(b).map(|(l, d)| if dark { d } else { l } << 8 | 0xff),
+        };
+        if let Some(v) = mixed.filter(|_| is_blurred(a)) {
+            return hex(v, c.alpha);
         }
         let plain = fixed.then(|| plain(a)).flatten();
         faded(plain.as_deref().unwrap_or(a), &named, c.alpha)
@@ -249,8 +257,10 @@ pub fn attributed(t: &Text) -> Retained<NSAttributedString> {
         more.push((unsafe { NSKernAttributeName }, &kern));
     }
     let out = NSMutableAttributedString::new();
+    let mixed = t.spans.iter().any(|s| s.color != t.spans[0].color);
     for s in &t.spans {
-        let attrs = attributes(s.font, s.color, &more);
+        let color = if mixed { s.color.mix() } else { s.color };
+        let attrs = attributes(s.font, color, &more);
         let run = unsafe {
             NSAttributedString::new_with_attributes(&NSString::from_str(&s.text), &attrs)
         };
@@ -383,6 +393,25 @@ impl Meter {
         size(self.whole(w.max(0.0)), s.height)
     }
 
+    /// The width a line has left once it is shortened to fit.
+    fn cut_width(&self, t: &Text, width: f64) -> f64 {
+        let line = |s: &NSAttributedString| {
+            // The same object to both frameworks.
+            let s = unsafe { &*(s as *const NSAttributedString).cast::<CFAttributedString>() };
+            unsafe { CTLine::with_attributed_string(s) }
+        };
+        let end = t.spans.last().map_or(BODY, |s| s.font);
+        let kind = match t.truncate {
+            Truncate::Middle => CTLineTruncationType::Middle,
+            Truncate::Tail => CTLineTruncationType::End,
+        };
+        let (whole, dots) = (line(&attributed(t)), line(&styled("…", end, PRIMARY)));
+        let none = std::ptr::null_mut();
+        unsafe { whole.truncated_line(width, kind, Some(&dots)) }.map_or(width, |l| {
+            self.whole(unsafe { l.typographic_bounds(none, none, none) })
+        })
+    }
+
     /// Up to the next device pixel, as SwiftUI does it.
     fn whole(&self, w: f64) -> f64 {
         let scale = crate::ui::layout::Measure::scale(self);
@@ -437,7 +466,8 @@ impl crate::ui::layout::Measure for Meter {
         };
         let line = self.line_height(t.font());
         if t.lines == Some(1) {
-            return size(w, natural.h);
+            let cut = hash(&(key, w.to_bits(), t.truncate == Truncate::Middle));
+            return self.once(cut, || size(self.cut_width(t, w).min(w), natural.h));
         }
         let s = self.once(hash(&(key, w.to_bits())), || self.cell_size(t, w));
         let most = t.lines.map_or(f64::INFINITY, |n| n as f64 * line);

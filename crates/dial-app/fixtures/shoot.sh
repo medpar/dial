@@ -68,6 +68,10 @@ for mode in light dark; do
   key 1; key f; sleep 1; keys 'keystroke "side"'; shot "$mode-popover-search"
   quit
 
+  # Every tag color.
+  launch DIAL_ALL_TAGS=1 DIAL_OPEN_MANAGER=1; shot "$mode-tags-window"; quit
+  launch DIAL_ALL_TAGS=1 DIAL_OPEN_ON_LAUNCH=1; shot "$mode-tags-claude"; key 2; shot "$mode-tags-codex"; quit
+
   launch DIAL_OPEN_MANAGER=1
   shot "$mode-account"
   menu 'set position of window 1 to {60, 60}'
