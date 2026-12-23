@@ -327,6 +327,10 @@ impl ToolBox {
             .and_then(|n| NSAppearance::appearanceNamed(&n));
         for v in self.subviews().iter() {
             v.setAppearance(best.as_deref());
+            // With one of its own it forgets how large the toolbar made it.
+            if let Some(b) = v.downcast_ref::<NSControl>() {
+                b.setControlSize(NSControlSize::Large);
+            }
         }
     }
 }
