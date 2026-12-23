@@ -1,0 +1,23 @@
+# Photographs the macOS app on made-up data, to look at a change without a Mac.
+name: ui
+on:
+  push:
+    branches: [claude/ecstatic-pascal-xxymjm]
+    paths: [.github/workflows/ui.yml, crates/dial-app/**, macos/**]
+  workflow_dispatch:
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers; xcodebuild -version; system_profiler SPDisplaysDataType | grep -i resolution
+      - run: cd macos && swift build -c release
+      - run: crates/dial-app/fixtures/shoot.sh "$(cd macos && swift build -c release --show-bin-path)/Dial" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-swift
+          path: shots
