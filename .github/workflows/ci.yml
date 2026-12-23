@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main, claude/ecstatic-pascal-xxymjm]
+    branches: [main]
   pull_request:
 env:
   RUSTFLAGS: -D warnings
