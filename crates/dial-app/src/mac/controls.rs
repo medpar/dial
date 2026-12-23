@@ -69,11 +69,7 @@ impl Control {
                     _ => NSButton::new(mtm),
                 };
                 v.setButtonType(NSButtonType::MomentaryPushIn);
-                if b.look == ButtonLook::Link {
-                    v.setBordered(false);
-                } else {
-                    v.setBezelStyle(NSBezelStyle::Push);
-                }
+                v.setBordered(b.look != ButtonLook::Link);
                 let t = target();
                 t.wire(&v);
                 Control::Button(v, t)
@@ -178,6 +174,13 @@ impl Control {
             (Control::Button(v, t), Kind::Button(b)) => {
                 set_size(v, b.small);
                 let font = label_font(b);
+                if b.look != ButtonLook::Link {
+                    // A plain one doesn't grow with its words.
+                    v.setBezelStyle(match b.small && font != SMALL {
+                        true => NSBezelStyle::FlexiblePush,
+                        false => NSBezelStyle::Push,
+                    });
+                }
                 v.setFont(Some(&paint::font(font)));
                 match b.look {
                     ButtonLook::Plain => v.setTitle(&text(&b.title)),

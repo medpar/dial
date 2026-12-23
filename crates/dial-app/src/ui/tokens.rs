@@ -1226,7 +1226,7 @@ fn insights(d: &Dashboard, v: &Figures) -> Vec<El> {
     all.map(|i| {
         labeled(
             with_icon(symbol(i.symbol, 13.0), text(i.title)),
-            figure(value(i.value), i.detail),
+            figure_in(SMALL, value(i.value), i.detail),
         )
     })
     .collect()

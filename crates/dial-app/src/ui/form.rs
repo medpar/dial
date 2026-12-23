@@ -180,9 +180,11 @@ pub fn detailed(label: El, detail: impl Into<String>, control: El) -> El {
 
 /// Two lines on the right: the figure and what it means.
 pub fn figure(value: El, detail: Option<String>) -> El {
-    let detail = detail.map_or(empty(), |d| {
-        text(d).font(SMALL.digits()).color(SECONDARY).lines(1)
-    });
+    figure_in(SMALL.digits(), value, detail)
+}
+
+pub fn figure_in(font: Font, value: El, detail: Option<String>) -> El {
+    let detail = detail.map_or(empty(), |d| text(d).font(font).color(SECONDARY).lines(1));
     column(2.0, Align::End, vec![value, detail])
 }
 
