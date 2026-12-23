@@ -81,7 +81,13 @@ pub struct Extra {
 impl Report {
     /// The highest used percentage across windows.
     pub fn max(&self) -> f64 {
-        self.windows.iter().fold(0.0, |m, w| if w.used_percent > m { w.used_percent } else { m })
+        self.windows.iter().fold(0.0, |m, w| {
+            if w.used_percent > m {
+                w.used_percent
+            } else {
+                m
+            }
+        })
     }
 
     /// Whether this cached report authoritatively marks the given token
@@ -121,7 +127,10 @@ impl Cache {
     pub fn load() -> Cache {
         let path = paths::dial_home().join("usage.json");
         let file: CacheFile = fsutil::read_json(&path).unwrap_or_default();
-        Cache { path, reports: Mutex::new(file.reports) }
+        Cache {
+            path,
+            reports: Mutex::new(file.reports),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Report>> {
@@ -142,7 +151,13 @@ impl Cache {
 
     pub fn save(&self) -> Result<()> {
         let reports = self.lock();
-        fsutil::write_json(&self.path, &CacheFile { reports: reports.clone() }, 0o600)
+        fsutil::write_json(
+            &self.path,
+            &CacheFile {
+                reports: reports.clone(),
+            },
+            0o600,
+        )
     }
 }
 

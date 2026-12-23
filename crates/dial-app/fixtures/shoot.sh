@@ -12,7 +12,7 @@ app="$(mktemp -d)/Dial.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Dial"
 cp "$here/fake-dial" "$app/Contents/Helpers/dial"
-cp "$here/../../../macos/Resources/Dial.icns" "$app/Contents/Resources/" 2>/dev/null
+cp "$here/../resources/Dial.icns" "$app/Contents/Resources/" 2>/dev/null
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

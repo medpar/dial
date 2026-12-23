@@ -76,14 +76,29 @@ pub fn normalize(model: &str) -> String {
 /// Strips serving variants off a normalized id ("-thinking", "-high", "-n").
 pub fn base(id: &str) -> &str {
     const VARIANTS: [&str; 13] = [
-        "-thinking", "-preview", "-latest", "-high", "-medium", "-low", "-xhigh", "-max", "-fast", "-exp",
-        "-tiered", "-control", "-default",
+        "-thinking",
+        "-preview",
+        "-latest",
+        "-high",
+        "-medium",
+        "-low",
+        "-xhigh",
+        "-max",
+        "-fast",
+        "-exp",
+        "-tiered",
+        "-control",
+        "-default",
     ];
     let mut base = id;
     while let Some(shorter) = VARIANTS.iter().find_map(|v| base.strip_suffix(v)) {
         base = shorter;
     }
-    match patterns().gemini_letter.captures(base).and_then(|m| m.get(1)) {
+    match patterns()
+        .gemini_letter
+        .captures(base)
+        .and_then(|m| m.get(1))
+    {
         Some(m) => &base[..m.end()],
         None => base,
     }
@@ -132,7 +147,10 @@ fn prettify(id: &str) -> String {
     if let Some(rest) = id.strip_prefix("gpt-") {
         let mut words = rest.split('-');
         let version = words.next().unwrap_or_default();
-        return std::iter::once(format!("GPT-{version}")).chain(words.map(title)).collect::<Vec<_>>().join(" ");
+        return std::iter::once(format!("GPT-{version}"))
+            .chain(words.map(title))
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     let is_number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
     let mut words: Vec<String> = Vec::new();
@@ -177,7 +195,10 @@ mod tests {
             ("global.anthropic.claude-opus-4-6-v1", "claude-opus-4-6"),
             ("  CLAUDE-OPUS-5-5  ", "claude-opus-5-5"),
             ("openai/gpt-6.1-sol", "gpt-6.1-sol"),
-            ("eu.anthropic.claude-3-5-sonnet-20241022-v2:0", "claude-3-5-sonnet"),
+            (
+                "eu.anthropic.claude-3-5-sonnet-20241022-v2:0",
+                "claude-3-5-sonnet",
+            ),
         ] {
             assert_eq!(normalize(id), want, "{id}");
         }
@@ -202,7 +223,12 @@ mod tests {
 
     #[test]
     fn vendors() {
-        for (id, want) in [("claude-x", "anthropic"), ("o3-pro", "openai"), ("gemma-3", "google"), ("llama", "other")] {
+        for (id, want) in [
+            ("claude-x", "anthropic"),
+            ("o3-pro", "openai"),
+            ("gemma-3", "google"),
+            ("llama", "other"),
+        ] {
             assert_eq!(vendor(id), want, "{id}");
         }
     }

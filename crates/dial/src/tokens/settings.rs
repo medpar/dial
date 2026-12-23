@@ -17,14 +17,20 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient", skip_serializing_if = "String::is_empty")]
     pub currency: String,
     /// Labels and subscription history by account key.
-    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub accounts: BTreeMap<String, AccountSettings>,
     /// Leaves configured remotes out of syncs.
     #[serde(deserialize_with = "lenient", skip_serializing_if = "is_false")]
     pub skip_remotes: bool,
     /// Maps "unknown:<platform>" to the account that unattributed usage of that
     /// platform counts towards (older logs carry no account).
-    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub assign: BTreeMap<String, String>,
 }
 
@@ -97,7 +103,12 @@ const CATALOG: [(&str, f64, &str); 13] = [
 pub fn plan_catalog() -> Vec<Plan> {
     CATALOG
         .into_iter()
-        .map(|(name, price, currency)| Plan { name: name.into(), price, currency: currency.into(), ..Plan::default() })
+        .map(|(name, price, currency)| Plan {
+            name: name.into(),
+            price,
+            currency: currency.into(),
+            ..Plan::default()
+        })
         .collect()
 }
 
@@ -108,7 +119,9 @@ pub fn default_plan(provider: Provider, plan: &str, tier: &str) -> Option<Plan> 
     let has = |word: &str| reported.contains(word);
     let name = match provider {
         Provider::Claude if has("enterprise") => "Claude Enterprise",
-        Provider::Claude if has("team") && (has("max") || has("premium")) => "Claude Team · Premium seat",
+        Provider::Claude if has("team") && (has("max") || has("premium")) => {
+            "Claude Team · Premium seat"
+        }
         Provider::Claude if has("team") => "Claude Team · Standard seat",
         Provider::Claude if has("20x") || has("ultra") => "Claude Ultra",
         Provider::Claude if has("max") => "Claude Max 5x",
@@ -134,12 +147,24 @@ mod tests {
     #[test]
     fn default_plans() {
         let name = |p, plan: &str, tier: &str| default_plan(p, plan, tier).map(|p| p.name);
-        assert_eq!(name(Provider::Claude, "max", "default_claude_max_20x").as_deref(), Some("Claude Ultra"));
-        assert_eq!(name(Provider::Claude, "team", "premium").as_deref(), Some("Claude Team · Premium seat"));
+        assert_eq!(
+            name(Provider::Claude, "max", "default_claude_max_20x").as_deref(),
+            Some("Claude Ultra")
+        );
+        assert_eq!(
+            name(Provider::Claude, "team", "premium").as_deref(),
+            Some("Claude Team · Premium seat")
+        );
         assert_eq!(name(Provider::Claude, "free", ""), None);
         assert_eq!(name(Provider::Codex, "education", ""), None);
-        assert_eq!(name(Provider::Codex, "Pro", "").as_deref(), Some("ChatGPT Pro"));
-        assert_eq!(name(Provider::Antigravity, "Google AI Pro", "").as_deref(), Some("Google AI Pro"));
+        assert_eq!(
+            name(Provider::Codex, "Pro", "").as_deref(),
+            Some("ChatGPT Pro")
+        );
+        assert_eq!(
+            name(Provider::Antigravity, "Google AI Pro", "").as_deref(),
+            Some("Google AI Pro")
+        );
         assert_eq!(name(Provider::Unknown, "pro", ""), None);
     }
 
@@ -149,6 +174,9 @@ mod tests {
         let s: Settings = gojson::from_slice(text).unwrap();
         assert_eq!((s.currency.as_str(), s.skip_remotes), ("EUR", false));
         let a = &s.accounts["claude:a/b"];
-        assert_eq!((a.label.as_str(), a.plans[0].name.as_str(), a.plans[0].price), ("", "Mine", 0.0));
+        assert_eq!(
+            (a.label.as_str(), a.plans[0].name.as_str(), a.plans[0].price),
+            ("", "Mine", 0.0)
+        );
     }
 }

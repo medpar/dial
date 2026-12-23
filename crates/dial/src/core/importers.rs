@@ -26,13 +26,22 @@ impl ImportResult {
     fn new(source: impl Into<String>, r: Result<(Profile, bool)>) -> ImportResult {
         let source = source.into();
         match r {
-            Ok((profile, created)) => ImportResult { profile, created, source, error: String::new() },
+            Ok((profile, created)) => ImportResult {
+                profile,
+                created,
+                source,
+                error: String::new(),
+            },
             Err(e) => ImportResult::failed(source, ui::error_text(&e)),
         }
     }
 
     fn failed(source: impl Into<String>, error: impl Into<String>) -> ImportResult {
-        ImportResult { source: source.into(), error: error.into(), ..ImportResult::default() }
+        ImportResult {
+            source: source.into(),
+            error: error.into(),
+            ..ImportResult::default()
+        }
     }
 }
 
@@ -53,7 +62,10 @@ impl Core {
             out.push(ImportResult::new("claude (current login)", r));
         }
         if let Some(a) = Auth::load(&codex::live_path()).ok().filter(Auth::has_login) {
-            out.push(ImportResult::new("codex (current login)", self.import_codex(&a, "", "import", "")));
+            out.push(ImportResult::new(
+                "codex (current login)",
+                self.import_codex(&a, "", "import", ""),
+            ));
         }
         if antigravity::active_env_auth().is_none() {
             for cred in antigravity::Target::default().read_both() {
@@ -79,7 +91,9 @@ impl Core {
             alias: String,
         }
         let dir = paths::codex_home().join("accounts");
-        let Ok(mut entries) = fsutil::try_read_dir(&dir) else { return Vec::new() };
+        let Ok(mut entries) = fsutil::try_read_dir(&dir) else {
+            return Vec::new();
+        };
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let registry: Registry = fsutil::read_json(&dir.join("registry.json")).unwrap_or_default();
         let aliases: HashMap<String, String> = registry
@@ -94,11 +108,15 @@ impl Core {
         };
         let mut out = Vec::new();
         for e in entries {
-            let Some(base) = e.name.strip_suffix(".json") else { continue };
+            let Some(base) = e.name.strip_suffix(".json") else {
+                continue;
+            };
             if e.is_dir || e.name == "registry.json" {
                 continue;
             }
-            let Some(a) = Auth::load(&e.path).ok().filter(Auth::has_login) else { continue };
+            let Some(a) = Auth::load(&e.path).ok().filter(Auth::has_login) else {
+                continue;
+            };
             let base = base.strip_suffix(".auth").unwrap_or(base);
             let label = match aliases.get(base) {
                 Some(alias) => alias,
@@ -131,16 +149,26 @@ impl Core {
         if !fsutil::exists(Path::new(CPS_HELPER)) {
             return Vec::new();
         }
-        let list: Vec<Item> = match exec::output(Command::new(CPS_HELPER).args(["list", "--json"])) {
-            Err(e) => return vec![ImportResult::failed(CPS, format!("codex-profile list: {e}"))],
+        let list: Vec<Item> = match exec::output(Command::new(CPS_HELPER).args(["list", "--json"]))
+        {
+            Err(e) => {
+                return vec![ImportResult::failed(
+                    CPS,
+                    format!("codex-profile list: {e}"),
+                )]
+            }
             Ok(out) => match gojson::from_slice(&out) {
                 Err(e) => return vec![ImportResult::failed(CPS, ui::error_text(&e))],
                 Ok(list) => list,
             },
         };
-        let config: Config =
-            fsutil::read_json(&paths::home().join(".codex-switcher/config.json")).unwrap_or_default();
-        let labels: HashMap<String, String> = config.profiles.into_iter().map(|p| (p.id, p.label)).collect();
+        let config: Config = fsutil::read_json(&paths::home().join(".codex-switcher/config.json"))
+            .unwrap_or_default();
+        let labels: HashMap<String, String> = config
+            .profiles
+            .into_iter()
+            .map(|p| (p.id, p.label))
+            .collect();
         let mut results = Vec::new();
         for item in &list {
             let label = labels.get(&item.id).map_or("", String::as_str);
@@ -148,12 +176,18 @@ impl Core {
             if !label.is_empty() {
                 source += &format!(" ({label})");
             }
-            let others: Vec<&str> = list.iter().map(|o| o.id.as_str()).filter(|id| *id != item.id).collect();
+            let others: Vec<&str> = list
+                .iter()
+                .map(|o| o.id.as_str())
+                .filter(|id| *id != item.id)
+                .collect();
             results.extend(self.import_cps_profile(ctx, source, label, &others));
         }
         if disable {
             // SAFETY: getuid always succeeds.
-            let agent = format!("gui/{}/com.4lau.codex-profile-switcher.renew", unsafe { libc::getuid() });
+            let agent = format!("gui/{}/com.4lau.codex-profile-switcher.renew", unsafe {
+                libc::getuid()
+            });
             let _ = exec::quiet(Command::new("launchctl").args(["disable", &agent]));
             let _ = exec::quiet(Command::new("launchctl").args(["bootout", &agent]));
             let quit = r#"tell application id "com.4lau.codex-profile-switcher" to quit"#;
@@ -177,7 +211,14 @@ impl Core {
             token: String,
         }
         let mut cmd = Command::new(CPS_HELPER);
-        cmd.args(["lease", "begin", "--json", "--non-interactive", "--ttl", "120"]);
+        cmd.args([
+            "lease",
+            "begin",
+            "--json",
+            "--non-interactive",
+            "--ttl",
+            "120",
+        ]);
         if !others.is_empty() {
             cmd.args(["--exclude", &others.join(",")]);
         }
@@ -199,7 +240,14 @@ impl Core {
                 .map(|r| ImportResult::new(source, r)),
             Err(e) => Some(ImportResult::failed(source, ui::error_text(&e))),
         };
-        let end = ["lease", "end", &lease.token, "--profile", &lease.profile, "--non-interactive"];
+        let end = [
+            "lease",
+            "end",
+            &lease.token,
+            "--profile",
+            &lease.profile,
+            "--non-interactive",
+        ];
         let _ = exec::quiet(Command::new(CPS_HELPER).args(end));
         result
     }

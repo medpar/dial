@@ -22,7 +22,11 @@ fn color() -> bool {
 /// Writes to stdout; a closed pipe ends the program quietly.
 pub fn write_out(s: &str) {
     let mut out = std::io::stdout().lock();
-    if out.write_all(s.as_bytes()).and_then(|()| out.flush()).is_err() {
+    if out
+        .write_all(s.as_bytes())
+        .and_then(|()| out.flush())
+        .is_err()
+    {
         std::process::exit(141);
     }
 }
@@ -138,7 +142,11 @@ pub fn ago(t: &Time) -> String {
 
 /// An absolute local time, compactly ("Thu 09:00").
 pub fn when(t: &Time) -> String {
-    let fmt = if t.until() < 20.0 * 3600.0 { "%H:%M" } else { "%a %H:%M" };
+    let fmt = if t.until() < 20.0 * 3600.0 {
+        "%H:%M"
+    } else {
+        "%a %H:%M"
+    };
     t.local().format(fmt).to_string()
 }
 

@@ -30,7 +30,9 @@ pub fn main(args: Vec<String>) {
 
 fn dispatch(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
-    let Some(cmd) = args.next() else { return status::status(Vec::new()) };
+    let Some(cmd) = args.next() else {
+        return status::status(Vec::new());
+    };
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
         "status" | "st" | "s" => status::status(rest),
@@ -223,11 +225,16 @@ mod tests {
 
     #[test]
     fn flags_anywhere() {
-        let args = ["work", "--label", "My Name", "-r", "--days=3", "--cli", "-", "--", "--resume", "x"];
+        let args = [
+            "work", "--label", "My Name", "-r", "--days=3", "--cli", "-", "--", "--resume", "x",
+        ];
         let o = Opts::parse(args.map(String::from).to_vec(), &["label"]);
         assert_eq!(o.pos, ["work", "-"]);
         assert_eq!(o.rest, ["--resume", "x"]);
-        assert_eq!((o.get("label"), o.get("days"), o.get("cli")), ("My Name", "3", "true"));
+        assert_eq!(
+            (o.get("label"), o.get("days"), o.get("cli")),
+            ("My Name", "3", "true")
+        );
         assert!(o.has("r") && !o.has("x") && o.has_any(&["x", "cli"]));
         let o = Opts::parse(vec!["--label".into()], &["label"]);
         assert_eq!(o.get("label"), "true");

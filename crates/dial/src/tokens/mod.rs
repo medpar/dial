@@ -36,12 +36,14 @@ pub use csv::write_row as write_csv_row;
 pub use dashboard::{build, column, Dashboard, Input, Session};
 pub use index::{load as load_index, refresh, refresh_local, Options, Progress};
 pub use official::{
-    admin_key, import, imports, remove_admin_key, remove_import, set_admin_key, sync as sync_official, verify_key,
-    Api, Official, SpendReport,
+    admin_key, import, imports, remove_admin_key, remove_import, set_admin_key,
+    sync as sync_official, verify_key, Api, Official, SpendReport,
 };
 pub use pricing::{prices, Price};
 pub use record::Index;
-pub use remote::{pull as pull_remote, serve as serve_remote, RemoteCache, Request as RemoteRequest};
+pub use remote::{
+    pull as pull_remote, serve as serve_remote, RemoteCache, Request as RemoteRequest,
+};
 pub use settings::{plan_catalog, AccountSettings, Plan, Settings};
 pub use timeline::{record_switch, timeline, TimelineEntry};
 

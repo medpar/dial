@@ -33,8 +33,11 @@ const TOKEN_KEYS: [&str; 2] = ["oauth:tokenCacheV2", "oauth:tokenCache"];
 const AUTH_KEYS: [&str; 3] = [TOKEN_KEYS[0], TOKEN_KEYS[1], "lastKnownAccountUuid"];
 
 /// Settings copied into a fresh instance dir so it looks like the main app.
-const SHARED_FILES: [&str; 3] =
-    ["claude_desktop_config.json", "ssh_configs.json", "extensions-installations.json"];
+const SHARED_FILES: [&str; 3] = [
+    "claude_desktop_config.json",
+    "ssh_configs.json",
+    "extensions-installations.json",
+];
 
 /// The root of parked Claude Desktop accounts.
 pub fn homes() -> PathBuf {
@@ -67,8 +70,14 @@ pub fn account_in(dir: &Path) -> DesktopAccount {
     let m = read_config(dir).unwrap_or_default();
     let account_uuid = gojson::str_field(&m, "lastKnownAccountUuid");
     // An encrypted "{}" token cache is ~30 base64 chars; a real one is >400.
-    let has_tokens = TOKEN_KEYS.iter().any(|k| gojson::str_field(&m, k).len() > 120);
-    DesktopAccount { logged_in: !account_uuid.is_empty() && has_tokens, account_uuid, dir: dir.into() }
+    let has_tokens = TOKEN_KEYS
+        .iter()
+        .any(|k| gojson::str_field(&m, k).len() > 120);
+    DesktopAccount {
+        logged_in: !account_uuid.is_empty() && has_tokens,
+        account_uuid,
+        dir: dir.into(),
+    }
 }
 
 /// Account homes under ~/.dial/desktop/claude, as (name, path).
@@ -199,7 +208,9 @@ pub fn seed_settings(from: &Path, to: &Path) {
         }
     }
     // Carry over non-auth preferences (theme, locale…) on first use.
-    let (Ok(fm), Ok(mut tm)) = (read_config(from), read_config(to)) else { return };
+    let (Ok(fm), Ok(mut tm)) = (read_config(from), read_config(to)) else {
+        return;
+    };
     let before = tm.len();
     for (k, v) in fm {
         if !AUTH_KEYS.contains(&k.as_str()) && !k.starts_with("updater") {

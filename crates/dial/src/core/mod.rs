@@ -64,7 +64,10 @@ pub fn new_lineage() -> String {
 pub fn claude_plan(sub: &str, tier: &str) -> String {
     let sub = sub.to_lowercase();
     let tier = tier.to_lowercase();
-    match ["20x", "5x"].into_iter().find(|m| tier.contains(&format!("max_{m}"))) {
+    match ["20x", "5x"]
+        .into_iter()
+        .find(|m| tier.contains(&format!("max_{m}")))
+    {
         Some(m) if sub.is_empty() || sub == "max" => format!("max {m}"),
         Some(m) => format!("{sub} · max {m}"),
         None => sub,
@@ -96,16 +99,26 @@ impl PrunedProfile {
 
 impl Core {
     pub fn new() -> Core {
-        Core { vault: Vault::open(), config: Config::load(), warnings: Mutex::default() }
+        Core {
+            vault: Vault::open(),
+            config: Config::load(),
+            warnings: Mutex::default(),
+        }
     }
 
     /// Non-fatal notes for the caller to display.
     pub fn warnings(&self) -> Vec<String> {
-        self.warnings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.warnings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn warn(&self, msg: String) {
-        self.warnings.lock().unwrap_or_else(|e| e.into_inner()).push(msg);
+        self.warnings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(msg);
     }
 
     /// Serialises every mutation of live credentials or the vault.
@@ -162,7 +175,10 @@ impl Core {
     /// Clears `expired_since`, remembers the refresh token and adopts a newly
     /// reported plan.
     fn mark_healthy(&self, p: &Profile, refresh_fp: &str, new_plan: &str) -> Profile {
-        let mut cur = self.vault.get(p.provider, &p.id).unwrap_or_else(|_| p.clone());
+        let mut cur = self
+            .vault
+            .get(p.provider, &p.id)
+            .unwrap_or_else(|_| p.clone());
         let mut changed = cur.expired_since.take().is_some();
         if !refresh_fp.is_empty() && !cur.has_refresh_fp(refresh_fp) {
             cur.remember_refresh_fp(refresh_fp);
@@ -216,7 +232,11 @@ impl Core {
             provider: provider.into(),
             profile: prof.id.clone(),
             ok: true,
-            message: format!("Switched {} to {}", prof.provider.display_name(), prof.display()),
+            message: format!(
+                "Switched {} to {}",
+                prof.provider.display_name(),
+                prof.display()
+            ),
         });
         Ok(())
     }
@@ -244,11 +264,16 @@ impl Core {
     /// was rejected.
     pub fn is_expired(&self, cache: &Cache, p: &Profile) -> bool {
         !self.profile_has_login(p)
-            || cache.get(&p.reference()).is_some_and(|r| r.is_expired_for(&self.profile_token_fp(p)))
+            || cache
+                .get(&p.reference())
+                .is_some_and(|r| r.is_expired_for(&self.profile_token_fp(p)))
     }
 
     pub fn active_ids(&self) -> BTreeMap<Provider, String> {
-        PROVIDERS.into_iter().map(|p| (p, self.active_id(p))).collect()
+        PROVIDERS
+            .into_iter()
+            .map(|p| (p, self.active_id(p)))
+            .collect()
     }
 
     /// Removes profiles that have stayed expired or logged out for at least

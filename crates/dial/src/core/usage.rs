@@ -26,7 +26,10 @@ enum Failure {
     /// The provider authoritatively rejected the login, or it is missing.
     Expired(Error),
     /// The refresh failed for now; `retry_after` seconds came from the server.
-    Transient { err: Error, retry_after: f64 },
+    Transient {
+        err: Error,
+        retry_after: f64,
+    },
     /// An earlier refresh failure is still backing off; must not extend it.
     BackingOff(String),
     Other(Error),
@@ -59,13 +62,19 @@ impl Failure {
                 let retry_after = se.retry_after;
                 Failure::Transient { err, retry_after }
             }
-            None => Failure::Transient { err, retry_after: 0.0 },
+            None => Failure::Transient {
+                err,
+                retry_after: 0.0,
+            },
         }
     }
 }
 
 fn unauthorized<T>(r: &anyhow::Result<T>) -> bool {
-    r.as_ref().err().and_then(httpx::status_error).is_some_and(|s| s.status == 401)
+    r.as_ref()
+        .err()
+        .and_then(httpx::status_error)
+        .is_some_and(|s| s.status == 401)
 }
 
 const BUSY_CLAUDE: &str = "waiting for running claude session to refresh token";
@@ -108,7 +117,10 @@ struct Attempt<'a> {
 impl Attempt<'_> {
     /// Whether an earlier failure still pauses this refresh.
     fn paused(&self, force: bool) -> Result<(), Failure> {
-        let backing_off = self.prev.refresh_backoff_until.is_some_and(|u| Time::now().before(&u));
+        let backing_off = self
+            .prev
+            .refresh_backoff_until
+            .is_some_and(|u| Time::now().before(&u));
         if !force && backing_off {
             return Err(Failure::BackingOff(self.prev.error.clone()));
         }
@@ -154,13 +166,16 @@ impl Core {
                 .map(|(i, p)| {
                     let fp = self.profile_token_fp(p);
                     // A report about a since-replaced token says nothing.
-                    let cached = cache.get(&p.reference()).filter(|r| {
-                        r.token_fp.is_empty() || fp.is_empty() || r.token_fp == fp
-                    });
+                    let cached = cache
+                        .get(&p.reference())
+                        .filter(|r| r.token_fp.is_empty() || fp.is_empty() || r.token_fp == fp);
                     if let Some(r) = &cached {
                         // Honour a 429's Retry-After even when forced.
                         if r.retry_after.is_some_and(|t| now.before(&t)) {
-                            return Job::Cached(Report { stale: true, ..r.clone() });
+                            return Job::Cached(Report {
+                                stale: true,
+                                ..r.clone()
+                            });
                         }
                         let fresh = r.fetched_at.elapsed() < opt.max_age && r.error.is_empty();
                         if !opt.force && (r.is_expired_for(&fp) || fresh) {
@@ -199,7 +214,9 @@ impl Core {
     ) -> Report {
         let prev = cached.clone().unwrap_or_default();
         let res = self.fetch(ctx, p, live, &prev, force);
-        let fp = Some(self.profile_token_fp(p)).filter(|s| !s.is_empty()).unwrap_or(fp);
+        let fp = Some(self.profile_token_fp(p))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fp);
         let mut rep = match res {
             Err(f) => self.failure_report(p, cached, f, &fp),
             Ok(r) => {
@@ -226,10 +243,18 @@ impl Core {
 
     fn failure_report(&self, p: &Profile, cached: Option<Report>, f: Failure, fp: &str) -> Report {
         let now = Time::now();
-        let blank = Report { fetched_at: now, token_fp: fp.into(), ..Report::default() };
+        let blank = Report {
+            fetched_at: now,
+            token_fp: fp.into(),
+            ..Report::default()
+        };
         // Earlier windows stay visible, marked stale.
         let keep = |cached: &Option<Report>| match cached {
-            Some(r) if !r.windows.is_empty() => Report { stale: true, token_fp: fp.into(), ..r.clone() },
+            Some(r) if !r.windows.is_empty() => Report {
+                stale: true,
+                token_fp: fp.into(),
+                ..r.clone()
+            },
             _ => blank.clone(),
         };
         match f {
@@ -237,7 +262,11 @@ impl Core {
             f @ Failure::Expired(_) => self.expired_report(p, &f, blank),
             Failure::BackingOff(reason) => match cached {
                 Some(r) => Report { stale: true, ..r },
-                None => Report { auth_state: auth::ERROR.into(), error: reason, ..blank },
+                None => Report {
+                    auth_state: auth::ERROR.into(),
+                    error: reason,
+                    ..blank
+                },
             },
             Failure::Transient { err, retry_after } => {
                 let failures = cached.as_ref().map_or(0, |r| r.refresh_failures);
@@ -260,10 +289,16 @@ impl Core {
                 rep.refresh_backoff_until = prev.refresh_backoff_until;
                 rep.refresh_failures = prev.refresh_failures;
                 if let Some(se) = httpx::status_error(&err).filter(|s| s.status == 429) {
-                    let wait = if se.retry_after > 0.0 { se.retry_after } else { 300.0 };
+                    let wait = if se.retry_after > 0.0 {
+                        se.retry_after
+                    } else {
+                        300.0
+                    };
                     rep.retry_after = Some(now.add(time::secs(wait)));
-                    rep.error =
-                        format!("rate limited; retrying in {}", time::format_seconds(wait.round() as i64));
+                    rep.error = format!(
+                        "rate limited; retrying in {}",
+                        time::format_seconds(wait.round() as i64)
+                    );
                 }
                 rep
             }
@@ -271,18 +306,36 @@ impl Core {
     }
 
     fn expired_report(&self, p: &Profile, f: &Failure, blank: Report) -> Report {
-        let (Failure::Expired(e) | Failure::Other(e)) = f else { return blank };
+        let (Failure::Expired(e) | Failure::Other(e)) = f else {
+            return blank;
+        };
         let text = ui::error_text(e);
         let text = text.strip_prefix("claude token refresh: ").unwrap_or(&text);
         let text = text.strip_prefix("codex token refresh: ").unwrap_or(text);
         self.mark_expired(p);
-        Report { auth_state: auth::EXPIRED.into(), error: format!("Session expired ({text})"), ..blank }
+        Report {
+            auth_state: auth::EXPIRED.into(),
+            error: format!("Session expired ({text})"),
+            ..blank
+        }
     }
 
-    fn fetch(&self, ctx: &Ctx, p: &Profile, live: &Live, prev: &Report, force: bool) -> Result<Report, Failure> {
+    fn fetch(
+        &self,
+        ctx: &Ctx,
+        p: &Profile,
+        live: &Live,
+        prev: &Report,
+        force: bool,
+    ) -> Result<Report, Failure> {
         let ctx = &ctx.with_timeout(Duration::from_secs(25));
         let key = p.key();
-        let attempt = |live_key: &str| Attempt { p, is_live: live_key == key, prev, force };
+        let attempt = |live_key: &str| Attempt {
+            p,
+            is_live: live_key == key,
+            prev,
+            force,
+        };
         match p.provider {
             Provider::Claude => self.claude_usage(ctx, &attempt(&live.claude_key), live),
             Provider::Codex => self.codex_usage(ctx, &attempt(&live.codex_key), live),
@@ -325,7 +378,10 @@ impl Core {
             o = self.load_claude(p)?.oauth;
             rep = claude::fetch_usage(ctx, &o);
         }
-        Ok(Report { plan: claude_plan(&o.subscription(), &o.rate_limit_tier()), ..rep? })
+        Ok(Report {
+            plan: claude_plan(&o.subscription(), &o.rate_limit_tier()),
+            ..rep?
+        })
     }
 
     /// Refreshes `a.p` under the global lock, saving only if nobody replaced the
@@ -354,7 +410,10 @@ impl Core {
         let text = |r: Raw| r.get().to_string();
         let before_json = text(cr.oauth.json());
         claude::refresh(ctx, &mut cr.oauth).map_err(Failure::refresh)?;
-        if self.load_claude(p).is_ok_and(|again| text(again.oauth.json()) != before_json) {
+        if self
+            .load_claude(p)
+            .is_ok_and(|again| text(again.oauth.json()) != before_json)
+        {
             return Ok(());
         }
         self.save_claude(p, &cr)?;
@@ -362,7 +421,10 @@ impl Core {
         self.note_refresh(p, &before, &cr.oauth.refresh_token(), plan);
         super::identity::record_claude_identity(&cr.oauth, &p.key(), cr.account.as_ref());
         for store in [t, claude::Target::dir(claude_run_dir(&p.id))] {
-            if store.read_oauth().is_ok_and(|o| o.refresh_token() == before) {
+            if store
+                .read_oauth()
+                .is_ok_and(|o| o.refresh_token() == before)
+            {
                 let _ = store.write_oauth(&cr.oauth);
             }
         }
@@ -371,7 +433,9 @@ impl Core {
 
     /// Records a completed token rotation, remembering both fingerprints.
     fn note_refresh(&self, p: &Profile, before: &str, after: &str, plan: String) {
-        let Ok(mut cur) = self.vault.get(p.provider, &p.id) else { return };
+        let Ok(mut cur) = self.vault.get(p.provider, &p.id) else {
+            return;
+        };
         cur.remember_refresh_fp(&token_fp(before));
         note_new_login(&mut cur, &token_fp(after));
         if !plan.is_empty() {
@@ -423,11 +487,19 @@ impl Core {
         }
         let before = login.tokens().refresh_token;
         codex::refresh(ctx, &mut login).map_err(Failure::refresh)?;
-        if self.load_codex(p).is_ok_and(|again| again.tokens().refresh_token != before) {
+        if self
+            .load_codex(p)
+            .is_ok_and(|again| again.tokens().refresh_token != before)
+        {
             return Ok(());
         }
         self.save_codex(p, &login)?;
-        self.note_refresh(p, &before, &login.tokens().refresh_token, login.identity().plan);
+        self.note_refresh(
+            p,
+            &before,
+            &login.tokens().refresh_token,
+            login.identity().plan,
+        );
         let live = codex::live_path();
         if codex::Auth::load(&live).is_ok_and(|l| l.tokens().refresh_token == before) {
             let _ = login.save(&live);
@@ -436,10 +508,12 @@ impl Core {
     }
 
     fn antigravity_usage(&self, ctx: &Ctx, p: &Profile, is_live: bool) -> Result<Report, Failure> {
-        let agy = find_binary("agy")
-            .map_err(|_| Failure::msg("agy CLI not installed (install to view Antigravity quota)"))?;
+        let agy = find_binary("agy").map_err(|_| {
+            Failure::msg("agy CLI not installed (install to view Antigravity quota)")
+        })?;
         if is_live {
-            let sync = || self.locked(|| self.sync_back_antigravity(&antigravity::Target::default()));
+            let sync =
+                || self.locked(|| self.sync_back_antigravity(&antigravity::Target::default()));
             sync();
             let (rep, _) = antigravity::fetch_usage(ctx, &agy, None);
             if rep.is_ok() {
@@ -456,7 +530,9 @@ impl Core {
         if let Some(fresh) = refreshed {
             // Fold the refreshed access token back, unless the login changed.
             self.locked(|| {
-                let Ok(mut cur) = self.load_antigravity(p) else { return };
+                let Ok(mut cur) = self.load_antigravity(p) else {
+                    return;
+                };
                 if cur.refresh_token() != before || !cur.merge_refreshed(&fresh) {
                     return;
                 }
@@ -493,7 +569,9 @@ impl Core {
             if self.instance_running(&p) {
                 continue;
             }
-            let Some(outcome) = self.keep_profile_alive(ctx, &p, &live, &prev) else { continue };
+            let Some(outcome) = self.keep_profile_alive(ctx, &p, &live, &prev) else {
+                continue;
+            };
             match outcome {
                 Ok(()) => res.refreshed.push(p.reference()),
                 Err(f) if f.signed_out() || matches!(f, Failure::Expired(_)) => {
@@ -511,7 +589,13 @@ impl Core {
 
     /// Refreshes one idle login if it needs it; `None` when there was nothing
     /// to do.
-    fn keep_profile_alive(&self, ctx: &Ctx, p: &Profile, live: &Live, prev: &Report) -> Option<Result<(), Failure>> {
+    fn keep_profile_alive(
+        &self,
+        ctx: &Ctx,
+        p: &Profile,
+        live: &Live,
+        prev: &Report,
+    ) -> Option<Result<(), Failure>> {
         let now = Time::now();
         let since = |t: &Time| now.since(t);
         let res = match p.provider {
@@ -520,7 +604,12 @@ impl Core {
                 if (is_live && live.claude_busy) || (!is_live && live.claude_unknown) {
                     return None;
                 }
-                let Some(o) = self.load_claude(p).ok().map(|c| c.oauth).filter(|o| o.has_login()) else {
+                let Some(o) = self
+                    .load_claude(p)
+                    .ok()
+                    .map(|c| c.oauth)
+                    .filter(|o| o.has_login())
+                else {
                     self.mark_expired(p);
                     return None;
                 };
@@ -530,14 +619,24 @@ impl Core {
                 let expiry = o.refresh_expires_at();
                 let needed = if expiry > 0 {
                     Time::from_unix_milli(expiry).until() <= (4 * DAY) as f64
-                        && p.last_refreshed_at.is_none_or(|t| t.is_zero() || since(&t) >= (12 * HOUR) as f64)
+                        && p.last_refreshed_at
+                            .is_none_or(|t| t.is_zero() || since(&t) >= (12 * HOUR) as f64)
                 } else {
                     o.access_expired()
                 };
                 if !needed || prev.refresh_backoff_until.is_some_and(|u| now.before(&u)) {
                     return None;
                 }
-                self.refresh_claude(ctx, &Attempt { p, is_live, prev, force: true }, true)
+                self.refresh_claude(
+                    ctx,
+                    &Attempt {
+                        p,
+                        is_live,
+                        prev,
+                        force: true,
+                    },
+                    true,
+                )
             }
             Provider::Codex => {
                 let is_live = p.key() == live.codex_key;
@@ -553,11 +652,22 @@ impl Core {
                 if !last.is_zero() && since(&last) < (3 * DAY) as f64 {
                     return None;
                 }
-                self.refresh_codex(ctx, &Attempt { p, is_live, prev, force: false }, false)
+                self.refresh_codex(
+                    ctx,
+                    &Attempt {
+                        p,
+                        is_live,
+                        prev,
+                        force: false,
+                    },
+                    false,
+                )
             }
             Provider::Antigravity => {
                 // Google refresh tokens are long-lived; check every 4 days.
-                if p.last_refreshed_at.is_some_and(|t| since(&t) < (4 * DAY) as f64) {
+                if p.last_refreshed_at
+                    .is_some_and(|t| since(&t) < (4 * DAY) as f64)
+                {
                     return None;
                 }
                 let r = self.antigravity_usage(ctx, p, p.key() == live.agy_key);
@@ -577,7 +687,11 @@ impl Core {
                 provider: p.provider.as_str().into(),
                 profile: p.id.clone(),
                 ok: true,
-                message: format!("Kept {} login alive for {}", p.provider.display_name(), p.display()),
+                message: format!(
+                    "Kept {} login alive for {}",
+                    p.provider.display_name(),
+                    p.display()
+                ),
             });
         }
         Some(res)

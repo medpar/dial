@@ -87,7 +87,12 @@ pub enum Source {
 }
 
 impl Source {
-    const ALL: [Source; 4] = [Source::ClaudeCode, Source::Codex, Source::Antigravity, Source::Gemini];
+    const ALL: [Source; 4] = [
+        Source::ClaudeCode,
+        Source::Codex,
+        Source::Antigravity,
+        Source::Gemini,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -121,7 +126,10 @@ impl Gob for Source {
     fn decode(&mut self, wire: TypeId, r: &mut Reader<'_>) -> Result<()> {
         let mut id = String::new();
         id.decode(wire, r)?;
-        *self = Source::ALL.into_iter().find(|s| s.id() == id).unwrap_or_default();
+        *self = Source::ALL
+            .into_iter()
+            .find(|s| s.id() == id)
+            .unwrap_or_default();
         Ok(())
     }
 }
@@ -253,7 +261,12 @@ pub const META_VERSION: i64 = 2;
 
 impl Index {
     pub fn new() -> Index {
-        Index { version: INDEX_VERSION, id: random_id(), meta_version: META_VERSION, ..Index::default() }
+        Index {
+            version: INDEX_VERSION,
+            id: random_id(),
+            meta_version: META_VERSION,
+            ..Index::default()
+        }
     }
 
     pub fn records(&self) -> usize {

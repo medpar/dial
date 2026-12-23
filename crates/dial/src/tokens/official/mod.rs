@@ -179,15 +179,26 @@ impl Official {
         let history = |api: Api| {
             let connected = admin_key(api).is_some();
             let stored = History::load(api).or_else(|| connected.then(|| History::new(api)))?;
-            Some(History { connected, ..stored })
+            Some(History {
+                connected,
+                ..stored
+            })
         };
-        let o = Official { anthropic: history(Api::Anthropic), openai: history(Api::OpenAi), imports: imports() };
+        let o = Official {
+            anthropic: history(Api::Anthropic),
+            openai: history(Api::OpenAi),
+            imports: imports(),
+        };
         Some(o).filter(|o| o.anthropic.is_some() || o.openai.is_some() || !o.imports.is_empty())
     }
 
     pub fn histories(&self) -> impl Iterator<Item = (Api, &History)> {
-        let all = [(Api::Anthropic, &self.anthropic), (Api::OpenAi, &self.openai)];
-        all.into_iter().filter_map(|(api, h)| Some((api, h.as_ref()?)))
+        let all = [
+            (Api::Anthropic, &self.anthropic),
+            (Api::OpenAi, &self.openai),
+        ];
+        all.into_iter()
+            .filter_map(|(api, h)| Some((api, h.as_ref()?)))
     }
 }
 
@@ -214,7 +225,10 @@ pub fn sync(ctx: &Ctx, min_age: Duration, mut progress: impl FnMut(&str)) -> Vec
 
 impl History {
     fn new(api: Api) -> History {
-        History { provider: api.id().into(), ..History::default() }
+        History {
+            provider: api.id().into(),
+            ..History::default()
+        }
     }
 
     fn load(api: Api) -> Option<History> {
@@ -225,15 +239,20 @@ impl History {
         let now = Time::now();
         let res = api::Client::new(api, key).fetch(ctx, self, &now);
         self.synced = now;
-        self.error = res.as_ref().err().map_or(String::new(), |e| format!("{e:#}"));
+        self.error = res
+            .as_ref()
+            .err()
+            .map_or(String::new(), |e| format!("{e:#}"));
         self.summarize();
         res.and(fsutil::write_json(&api.file("json"), self, 0o600))
     }
 
     /// Orders the rows and totals them.
     fn summarize(&mut self) {
-        self.usage.sort_by(|a, b| (&a.day, &a.model).cmp(&(&b.day, &b.model)));
-        self.costs.sort_by(|a, b| (&a.day, &a.item).cmp(&(&b.day, &b.item)));
+        self.usage
+            .sort_by(|a, b| (&a.day, &a.model).cmp(&(&b.day, &b.model)));
+        self.costs
+            .sort_by(|a, b| (&a.day, &a.item).cmp(&(&b.day, &b.item)));
         self.cost_usd = self.costs.iter().fold(0.0, |sum, c| sum + c.usd);
         let day = |u: Option<&DayUsage>| u.map(|u| u.day.clone()).unwrap_or_default();
         self.first_day = day(self.usage.first());
@@ -253,18 +272,36 @@ mod tests {
 
     #[test]
     fn summaries() {
-        let usage = |day: &str, model: &str| DayUsage { day: day.into(), model: model.into(), ..DayUsage::default() };
-        let cost = |day: &str, usd: f64| DayCost { day: day.into(), usd, item: String::new() };
+        let usage = |day: &str, model: &str| DayUsage {
+            day: day.into(),
+            model: model.into(),
+            ..DayUsage::default()
+        };
+        let cost = |day: &str, usd: f64| DayCost {
+            day: day.into(),
+            usd,
+            item: String::new(),
+        };
         let mut h = History {
-            usage: vec![usage("2026-12-02", "b"), usage("2026-12-02", "a"), usage("2026-12-01", "z")],
+            usage: vec![
+                usage("2026-12-02", "b"),
+                usage("2026-12-02", "a"),
+                usage("2026-12-01", "z"),
+            ],
             costs: vec![cost("2026-12-02", 1.5), cost("2026-11-30", 2.0)],
             ..History::default()
         };
         h.summarize();
-        assert_eq!((h.first_day.as_str(), h.last_day.as_str(), h.cost_usd), ("2026-12-01", "2026-12-02", 3.5));
+        assert_eq!(
+            (h.first_day.as_str(), h.last_day.as_str(), h.cost_usd),
+            ("2026-12-01", "2026-12-02", 3.5)
+        );
         assert_eq!(h.usage[1].model, "a");
         h.truncate_from("2026-12-02");
         h.summarize();
-        assert_eq!((h.usage.len(), h.costs.len(), h.last_day.as_str()), (1, 1, "2026-12-01"));
+        assert_eq!(
+            (h.usage.len(), h.costs.len(), h.last_day.as_str()),
+            (1, 1, "2026-12-01")
+        );
     }
 }

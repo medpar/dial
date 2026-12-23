@@ -48,8 +48,13 @@ record!(Line {
 });
 
 /// Line types worth decoding that carry no usage.
-const META_TYPES: [&[u8]; 5] =
-    [b"bridge-session\"", b"api-request-route\"", b"custom-title\"", b"agent-name\"", b"summary\""];
+const META_TYPES: [&[u8]; 5] = [
+    b"bridge-session\"",
+    b"api-request-route\"",
+    b"custom-title\"",
+    b"agent-name\"",
+    b"summary\"",
+];
 
 pub struct Parser<'a> {
     file: &'a mut FileEntry,
@@ -67,14 +72,26 @@ impl<'a> Parser<'a> {
         if file.ssh_host.is_empty() && name(project_dir(path)).starts_with("ssh-") {
             file.ssh_host = "?".into();
         }
-        let by_id = file.recs.iter().enumerate().filter(|(_, r)| r.id != 0).map(|(i, r)| (r.id, i)).collect();
-        Parser { file, by_id, models: ModelNames::default(), usage_key: Finder::new(b"\"usage\"") }
+        let by_id = file
+            .recs
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.id != 0)
+            .map(|(i, r)| (r.id, i))
+            .collect();
+        Parser {
+            file,
+            by_id,
+            models: ModelNames::default(),
+            usage_key: Finder::new(b"\"usage\""),
+        }
     }
 
     /// Most lines are prompts and tool results without usage: those are told
     /// apart without decoding them.
     fn is_relevant(&self, line: &[u8]) -> bool {
-        line.strip_prefix(b"{\"type\":\"").is_some_and(|rest| META_TYPES.iter().any(|t| rest.starts_with(t)))
+        line.strip_prefix(b"{\"type\":\"")
+            .is_some_and(|rest| META_TYPES.iter().any(|t| rest.starts_with(t)))
             || self.usage_key.find(line).is_some()
     }
 
@@ -82,7 +99,9 @@ impl<'a> Parser<'a> {
         if !self.is_relevant(line) {
             return;
         }
-        let Some(l) = json::parse::<Line>(line) else { return };
+        let Some(l) = json::parse::<Line>(line) else {
+            return;
+        };
         let file = &mut *self.file;
         match l.kind.as_str() {
             "bridge-session" => {
@@ -120,7 +139,14 @@ impl<'a> Parser<'a> {
             file.app = app(&l.entrypoint);
             file.entry = l.entrypoint;
         }
-        let Some(Message { id, model, usage: Some(u) }) = l.message else { return };
+        let Some(Message {
+            id,
+            model,
+            usage: Some(u),
+        }) = l.message
+        else {
+            return;
+        };
         if model.is_empty() || model == "<synthetic>" {
             return;
         }
@@ -139,7 +165,11 @@ impl<'a> Parser<'a> {
             let unsplit = (u.cache_creation_total - c.five_minutes - c.one_hour).max(0);
             (r.cw5, r.cw1) = (c.five_minutes + unsplit, c.one_hour);
         }
-        for (set, flag) in [(u.speed == "fast", FAST), (u.inference_geo == "us", US_ONLY), (l.sidechain, SIDE)] {
+        for (set, flag) in [
+            (u.speed == "fast", FAST),
+            (u.inference_geo == "us", US_ONLY),
+            (l.sidechain, SIDE),
+        ] {
             if set {
                 r.flags |= flag;
             }
@@ -176,12 +206,17 @@ fn name(p: &Path) -> String {
 /// A transcript is <project>/<session>.jsonl or, for a subagent,
 /// <project>/<session>/subagents/<agent>.jsonl.
 fn session_dir(path: &Path) -> Option<&Path> {
-    path.parent().filter(|dir| name(dir) == "subagents").and_then(Path::parent)
+    path.parent()
+        .filter(|dir| name(dir) == "subagents")
+        .and_then(Path::parent)
 }
 
 /// The ~/.claude/projects/<dir> that holds a transcript.
 fn project_dir(path: &Path) -> &Path {
-    session_dir(path).unwrap_or(path).parent().unwrap_or(Path::new(""))
+    session_dir(path)
+        .unwrap_or(path)
+        .parent()
+        .unwrap_or(Path::new(""))
 }
 
 fn session_of(path: &Path) -> String {
@@ -218,43 +253,75 @@ mod tests {
 
     #[test]
     fn streamed_replies_merge() {
-        let mut f = FileEntry { path: "/Users/x/.claude/projects/-Users-x-dial/abc.jsonl".into(), ..FileEntry::default() };
-        feed(&mut f, &[
-            r#"{"type":"bridge-session","sessionId":"s1","ownerAccountUuid":"acct-1","ownerOrganizationUuid":"org-1"}"#,
-            r#"{"type":"custom-title","customTitle":"Token dashboard"}"#,
-            r#"{"type":"user","message":{"role":"user","content":"hi"},"timestamp":"2026-12-01T10:00:00Z"}"#,
-            r#"{"type":"assistant","sessionId":"s1","cwd":"/Users/x/dial","entrypoint":"claude-desktop","timestamp":"2026-12-01T10:00:01Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200},"cache_read_input_tokens":1000,"output_tokens":5}}}"#,
-            // The same response streamed again with a larger output count: merged, not added.
-            r#"{"type":"assistant","sessionId":"s1","cwd":"/Users/x/dial","entrypoint":"claude-desktop","timestamp":"2026-12-01T10:00:02Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200},"cache_read_input_tokens":1000,"output_tokens":50}}}"#,
-            r#"{"type":"assistant","sessionId":"s1","timestamp":"2026-12-01T10:00:03Z","message":{"id":"msg_2","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}"#,
-        ]);
+        let mut f = FileEntry {
+            path: "/Users/x/.claude/projects/-Users-x-dial/abc.jsonl".into(),
+            ..FileEntry::default()
+        };
+        feed(
+            &mut f,
+            &[
+                r#"{"type":"bridge-session","sessionId":"s1","ownerAccountUuid":"acct-1","ownerOrganizationUuid":"org-1"}"#,
+                r#"{"type":"custom-title","customTitle":"Token dashboard"}"#,
+                r#"{"type":"user","message":{"role":"user","content":"hi"},"timestamp":"2026-12-01T10:00:00Z"}"#,
+                r#"{"type":"assistant","sessionId":"s1","cwd":"/Users/x/dial","entrypoint":"claude-desktop","timestamp":"2026-12-01T10:00:01Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200},"cache_read_input_tokens":1000,"output_tokens":5}}}"#,
+                // The same response streamed again with a larger output count: merged, not added.
+                r#"{"type":"assistant","sessionId":"s1","cwd":"/Users/x/dial","entrypoint":"claude-desktop","timestamp":"2026-12-01T10:00:02Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200},"cache_read_input_tokens":1000,"output_tokens":50}}}"#,
+                r#"{"type":"assistant","sessionId":"s1","timestamp":"2026-12-01T10:00:03Z","message":{"id":"msg_2","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}"#,
+            ],
+        );
         assert_eq!(f.recs.len(), 1);
         let r = &f.recs[0];
-        assert_eq!((r.input, r.cw5, r.cw1, r.cr, r.out), (10, 100, 200, 1000, 50));
-        assert_eq!((f.account.as_str(), f.title.as_str()), ("claude:acct-1/org-1", "Token dashboard"));
-        assert_eq!((f.app.as_str(), f.session.as_str()), ("claude-desktop", "abc"));
+        assert_eq!(
+            (r.input, r.cw5, r.cw1, r.cr, r.out),
+            (10, 100, 200, 1000, 50)
+        );
+        assert_eq!(
+            (f.account.as_str(), f.title.as_str()),
+            ("claude:acct-1/org-1", "Token dashboard")
+        );
+        assert_eq!(
+            (f.app.as_str(), f.session.as_str()),
+            ("claude-desktop", "abc")
+        );
     }
 
     #[test]
     fn null_members_and_flags() {
-        let mut f = FileEntry { path: "/p/ssh-box/s9/subagents/agent-1.jsonl".into(), ..FileEntry::default() };
-        feed(&mut f, &[
-            r#"{"parentUuid":null,"isSidechain":true,"type":"assistant","uuid":"u1","timestamp":"2026-12-01T10:00:01.5Z","message":{"model":"m","usage":{"input_tokens":1,"cache_creation":null,"cache_creation_input_tokens":7,"server_tool_use":{"web_search_requests":2},"speed":"fast","inference_geo":null,"output_tokens":0}}}"#,
-            r#"{"type":"api-request-route","credential":"login"}"#,
-            r#"{"type":"api-request-route","credential":"apiKeyHelper"}"#,
-            r#"{"type":"agent-name","agentName":"first"}"#,
-            r#"{"type":"summary","summary":"second"}"#,
-        ]);
+        let mut f = FileEntry {
+            path: "/p/ssh-box/s9/subagents/agent-1.jsonl".into(),
+            ..FileEntry::default()
+        };
+        feed(
+            &mut f,
+            &[
+                r#"{"parentUuid":null,"isSidechain":true,"type":"assistant","uuid":"u1","timestamp":"2026-12-01T10:00:01.5Z","message":{"model":"m","usage":{"input_tokens":1,"cache_creation":null,"cache_creation_input_tokens":7,"server_tool_use":{"web_search_requests":2},"speed":"fast","inference_geo":null,"output_tokens":0}}}"#,
+                r#"{"type":"api-request-route","credential":"login"}"#,
+                r#"{"type":"api-request-route","credential":"apiKeyHelper"}"#,
+                r#"{"type":"agent-name","agentName":"first"}"#,
+                r#"{"type":"summary","summary":"second"}"#,
+            ],
+        );
         let r = &f.recs[0];
-        assert_eq!((r.id, r.ts, r.cw5, r.web), (hash_key(&["cc-line", "u1"]), 1_796_119_201, 7, 2));
+        assert_eq!(
+            (r.id, r.ts, r.cw5, r.web),
+            (hash_key(&["cc-line", "u1"]), 1_796_119_201, 7, 2)
+        );
         assert_eq!(r.flags, FAST | SIDE);
-        assert_eq!((f.session.as_str(), f.ssh_host.as_str(), f.cred.as_str()), ("s9", "?", "api"));
+        assert_eq!(
+            (f.session.as_str(), f.ssh_host.as_str(), f.cred.as_str()),
+            ("s9", "?", "api")
+        );
         assert_eq!(f.title, "first");
     }
 
     #[test]
     fn apps() {
-        for (entry, want) in [("cli", "claude-cli"), ("sdk-py", "claude-sdk"), ("claude-slack", "claude-slack"), ("x", "claude-x")] {
+        for (entry, want) in [
+            ("cli", "claude-cli"),
+            ("sdk-py", "claude-sdk"),
+            ("claude-slack", "claude-slack"),
+            ("x", "claude-x"),
+        ] {
             assert_eq!(app(entry), want);
         }
     }

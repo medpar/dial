@@ -15,5 +15,7 @@ pub fn claims(token: &str) -> Option<Map<String, Value>> {
 
 /// The exp claim in unix seconds, or 0.
 pub fn exp(token: &str) -> i64 {
-    claims(token).and_then(|c| c.get("exp")?.as_f64()).map_or(0, |f| f as i64)
+    claims(token)
+        .and_then(|c| c.get("exp")?.as_f64())
+        .map_or(0, |f| f as i64)
 }

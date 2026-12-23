@@ -63,8 +63,12 @@ fn clean_stale_logins(root: &Path) {
 }
 
 /// Variables that would point a login at the user's own stores.
-const PRIVATE_VARS: [&str; 4] =
-    ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME", "ELECTRON_RUN_AS_NODE"];
+const PRIVATE_VARS: [&str; 4] = [
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CODEX_HOME",
+    "ELECTRON_RUN_AS_NODE",
+];
 const AGY_PRIVATE_VARS: [&str; 6] = [
     "HOME",
     "XDG_CONFIG_HOME",
@@ -79,7 +83,10 @@ fn isolated_login(ctx: &Ctx, p: Provider, opt: &LoginOptions) -> Result<LoginHom
     let root = paths::dial_home().join("tmp");
     fsutil::mkdir_all(&root, 0o700)?;
     clean_stale_logins(&root);
-    let home = LoginHome { dir: fsutil::mkdir_temp(&root, "login-")?, provider: p };
+    let home = LoginHome {
+        dir: fsutil::mkdir_temp(&root, "login-")?,
+        provider: p,
+    };
     let dir = &home.dir;
 
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
@@ -170,7 +177,10 @@ fn fresh_codex(dir: &Path) -> Result<Auth> {
 }
 
 fn fresh_antigravity(dir: &Path) -> Result<Credential> {
-    let cred = antigravity::Target::file(dir).read().ok().filter(Credential::has_login);
+    let cred = antigravity::Target::file(dir)
+        .read()
+        .ok()
+        .filter(Credential::has_login);
     cred.ok_or_else(|| anyhow!("agy login wrote no credentials"))
 }
 
@@ -178,7 +188,13 @@ impl Core {
     /// Logs in a new account without disturbing the current one and stores it.
     /// An existing account's login is replaced by the new token family.
     /// Returns the profile and whether it is new.
-    pub fn add(&self, ctx: &Ctx, p: Provider, label: &str, opt: &LoginOptions) -> Result<(Profile, bool)> {
+    pub fn add(
+        &self,
+        ctx: &Ctx,
+        p: Provider,
+        label: &str,
+        opt: &LoginOptions,
+    ) -> Result<(Profile, bool)> {
         let home = isolated_login(ctx, p, opt)?;
         opt.emitter.status("Saving credentials to Dial vault…");
         let _lock = self.lock()?;
@@ -186,12 +202,22 @@ impl Core {
         let (prof, created) = match p {
             Provider::Claude => {
                 let (cr, acct) = fresh_claude(ctx, &Target::dir(&home.dir))?;
-                let (p, created) =
-                    self.store_claude(&cr.oauth, cr.account.as_ref(), &acct, label, "login", &lineage)?;
+                let (p, created) = self.store_claude(
+                    &cr.oauth,
+                    cr.account.as_ref(),
+                    &acct,
+                    label,
+                    "login",
+                    &lineage,
+                )?;
                 (self.enrich_claude(ctx, p, &cr.oauth), created)
             }
-            Provider::Codex => self.import_codex(&fresh_codex(&home.dir)?, label, "login", &lineage)?,
-            _ => self.import_antigravity(&fresh_antigravity(&home.dir)?, label, "login", &lineage)?,
+            Provider::Codex => {
+                self.import_codex(&fresh_codex(&home.dir)?, label, "login", &lineage)?
+            }
+            _ => {
+                self.import_antigravity(&fresh_antigravity(&home.dir)?, label, "login", &lineage)?
+            }
         };
         self.clear_stale_usage(&prof);
         let verb = if created { "Added" } else { "Renewed" };
@@ -208,10 +234,19 @@ impl Core {
 
     /// Performs an isolated login and returns its credentials without storing
     /// them, for giving a remote machine its own token family.
-    pub(super) fn mint(&self, ctx: &Ctx, p: Provider, opt: &LoginOptions) -> Result<(Profile, Secret)> {
+    pub(super) fn mint(
+        &self,
+        ctx: &Ctx,
+        p: Provider,
+        opt: &LoginOptions,
+    ) -> Result<(Profile, Secret)> {
         let home = isolated_login(ctx, p, opt)?;
         opt.emitter.status("Preparing credentials for remote host…");
-        let base = Profile { provider: p, lineage: new_lineage(), ..Profile::default() };
+        let base = Profile {
+            provider: p,
+            lineage: new_lineage(),
+            ..Profile::default()
+        };
         Ok(match p {
             Provider::Claude => {
                 let (cr, acct) = fresh_claude(ctx, &Target::dir(&home.dir))?;
@@ -226,7 +261,14 @@ impl Core {
                     ..base
                 };
                 let claude = Some(cr.oauth.json());
-                (meta, Secret { claude, account: cr.account, ..Secret::default() })
+                (
+                    meta,
+                    Secret {
+                        claude,
+                        account: cr.account,
+                        ..Secret::default()
+                    },
+                )
             }
             Provider::Codex => {
                 let a = fresh_codex(&home.dir)?;
@@ -238,7 +280,13 @@ impl Core {
                     plan: id.plan,
                     ..base
                 };
-                (meta, Secret { codex: Some(raw_text(&a.text()?)?), ..Secret::default() })
+                (
+                    meta,
+                    Secret {
+                        codex: Some(raw_text(&a.text()?)?),
+                        ..Secret::default()
+                    },
+                )
             }
             _ => {
                 let cred = fresh_antigravity(&home.dir)?;
@@ -249,7 +297,13 @@ impl Core {
                     plan: cred.auth_method(),
                     ..base
                 };
-                (meta, Secret { antigravity: Some(raw_text(&cred.compact()?)?), ..Secret::default() })
+                (
+                    meta,
+                    Secret {
+                        antigravity: Some(raw_text(&cred.compact()?)?),
+                        ..Secret::default()
+                    },
+                )
             }
         })
     }

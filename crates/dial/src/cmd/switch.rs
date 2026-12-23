@@ -67,9 +67,15 @@ pub fn switch_to(c: &Core, p: &Profile, o: &Opts) -> UseResult {
     // An authoritatively expired login is only used with --force.
     if !o.has("force") {
         let fp = c.profile_token_fp(p);
-        if Cache::load().get(&p.reference()).is_some_and(|r| r.is_expired_for(&fp)) {
+        if Cache::load()
+            .get(&p.reference())
+            .is_some_and(|r| r.is_expired_for(&fp))
+        {
             res.ok = false;
-            res.cli = format!("{}'s session expired; sign in again (or pass --force)", p.display());
+            res.cli = format!(
+                "{}'s session expired; sign in again (or pass --force)",
+                p.display()
+            );
             return res;
         }
     }
@@ -77,7 +83,10 @@ pub fn switch_to(c: &Core, p: &Profile, o: &Opts) -> UseResult {
     let do_desktop = only_desktop || (!o.has("cli") && c.config.switch_desktop);
     if p.provider == Provider::Codex && c.codex_desktop_status().windows.contains(&p.id) {
         res.ok = false;
-        res.cli = format!("{} is open in its own Codex window; close that window first", p.display());
+        res.cli = format!(
+            "{} is open in its own Codex window; close that window first",
+            p.display()
+        );
         return res;
     }
 
@@ -138,7 +147,10 @@ fn apply_claude_desktop(c: &Core, p: &Profile, o: &Opts, swap: bool) -> (bool, S
     let w = c.where_desktop(p);
     if swap {
         return match w.kind {
-            "none" => (false, "no Claude Desktop sign-in for this account yet".into()),
+            "none" => (
+                false,
+                "no Claude Desktop sign-in for this account yet".into(),
+            ),
             "window" => {
                 let name = p.display();
                 (false, format!("{name} is open in its own window; close it before making it the main window"))
@@ -227,11 +239,19 @@ pub fn reload(args: Vec<String>) -> Result<()> {
 /// How used an account is: overall peak, then its 5-hour and weekly windows.
 fn load_of(r: &Report) -> [f64; 3] {
     let peak_of = |f: &dyn Fn(i64) -> bool| {
-        r.windows.iter().filter(|w| f(w.window_seconds)).map(|w| w.used_percent).fold(0.0, f64::max)
+        r.windows
+            .iter()
+            .filter(|w| f(w.window_seconds))
+            .map(|w| w.used_percent)
+            .fold(0.0, f64::max)
     };
     let unusable = r.auth_state == auth::EXPIRED || (!r.error.is_empty() && r.windows.is_empty());
     let peak = if unusable { 1000.0 } else { r.max() };
-    [peak, peak_of(&|s| s > 0 && s <= 6 * 3600), peak_of(&|s| s >= 6 * 86400)]
+    [
+        peak,
+        peak_of(&|s| s > 0 && s <= 6 * 3600),
+        peak_of(&|s| s >= 6 * 86400),
+    ]
 }
 
 /// Switches to the next healthy account, or with `best` to the one with the
@@ -251,21 +271,32 @@ pub fn cycle(args: Vec<String>, best: bool) -> Result<()> {
         .filter(|p| !p.in_cooldown(&now) && !c.is_expired(&cache, p))
         .collect();
     if usable.is_empty() {
-        bail!("no available {} accounts (all expired or paused)", prov.display_name());
+        bail!(
+            "no available {} accounts (all expired or paused)",
+            prov.display_name()
+        );
     }
     let active = c.active_id(prov);
     let target = if best {
         let reports = c.usage(&Ctx::background(), &usable, usage_options(&c, false));
-        let mut ranked: Vec<([f64; 3], Profile)> = reports.iter().map(load_of).zip(usable).collect();
+        let mut ranked: Vec<([f64; 3], Profile)> =
+            reports.iter().map(load_of).zip(usable).collect();
         ranked.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let (load, target) = ranked.swap_remove(0);
         if target.id == active && !o.json() {
-            ui::ok(&format!("{} already has the most headroom ({:.0}% used)", target.display(), load[0]));
+            ui::ok(&format!(
+                "{} already has the most headroom ({:.0}% used)",
+                target.display(),
+                load[0]
+            ));
             return Ok(());
         }
         target
     } else {
-        let next = usable.iter().position(|p| p.id == active).map_or(0, |i| (i + 1) % usable.len());
+        let next = usable
+            .iter()
+            .position(|p| p.id == active)
+            .map_or(0, |i| (i + 1) % usable.len());
         usable.swap_remove(next)
     };
     let res = switch_to(&c, &target, &o);

@@ -21,7 +21,10 @@ pub fn keep_alive(args: Vec<String>) -> Result<()> {
     let res = c.keep_alive(&ctx);
     // Index new token usage while the apps' own transcripts still exist (Claude
     // Code, for one, deletes old ones); a busy index is left alone.
-    let index = tokens::Options { workers: 2, ..tokens::Options::default() };
+    let index = tokens::Options {
+        workers: 2,
+        ..tokens::Options::default()
+    };
     let _ = tokens::refresh_local(&ctx, index, Duration::ZERO);
     if o.json() {
         return print_json(&res);
@@ -30,10 +33,17 @@ pub fn keep_alive(args: Vec<String>) -> Result<()> {
         ui::ok(&format!("Refreshed {}", res.refreshed.join(", ")));
     }
     if !res.expired.is_empty() {
-        ui::warn(&format!("Expired (sign in again): {}", res.expired.join(", ")));
+        ui::warn(&format!(
+            "Expired (sign in again): {}",
+            res.expired.join(", ")
+        ));
     }
     if !res.pruned.is_empty() {
-        let names: Vec<String> = res.pruned.iter().map(|p| format!("{}:{}", p.provider, p.id)).collect();
+        let names: Vec<String> = res
+            .pruned
+            .iter()
+            .map(|p| format!("{}:{}", p.provider, p.id))
+            .collect();
         ui::ok(&format!("Pruned expired accounts: {}", names.join(", ")));
     }
     if res.refreshed.is_empty() && res.expired.is_empty() && res.pruned.is_empty() {
@@ -72,15 +82,29 @@ struct Check {
 fn run_checks(c: &Core, remotes: bool) -> Vec<Check> {
     let mut checks = Vec::new();
     let mut add = |group, ok, label: &str, detail: String| {
-        checks.push(Check { group, ok, label: label.into(), detail });
+        checks.push(Check {
+            group,
+            ok,
+            label: label.into(),
+            detail,
+        });
     };
-    for (bin, label) in [("claude", "Claude CLI"), ("codex", "Codex CLI"), ("agy", "Antigravity CLI (agy)")] {
+    for (bin, label) in [
+        ("claude", "Claude CLI"),
+        ("codex", "Codex CLI"),
+        ("agy", "Antigravity CLI (agy)"),
+    ] {
         match find_binary(bin) {
             Err(_) => add("cli", false, label, "not found".into()),
             Ok(p) => {
                 let out = exec::output(Command::new(&p).arg("--version")).unwrap_or_default();
                 let version = String::from_utf8_lossy(&out);
-                add("cli", true, label, format!("{} · {}", version.trim(), p.display()));
+                add(
+                    "cli",
+                    true,
+                    label,
+                    format!("{} · {}", version.trim(), p.display()),
+                );
             }
         }
     }
@@ -90,7 +114,9 @@ fn run_checks(c: &Core, remotes: bool) -> Vec<Check> {
         let r = keychain::get(&claude::Target::default().keychain_service(), "");
         let ok = r.as_ref().map_or_else(keychain::is_not_found, |_| true);
         add("auth", ok, "macOS Keychain (Claude)", "readable".into());
-        agy_ok = agy.read().map_or_else(|e| antigravity::is(&e, AgyError::NoLogin), |_| true);
+        agy_ok = agy
+            .read()
+            .map_or_else(|e| antigravity::is(&e, AgyError::NoLogin), |_| true);
     }
     add("auth", agy_ok, "Antigravity Store", agy.describe());
     if let Some(cli) = outdated_claude_cli() {
@@ -110,13 +136,23 @@ fn run_checks(c: &Core, remotes: bool) -> Vec<Check> {
         }
     }
     let stored = c.vault.all().unwrap_or_default().len();
-    add("vault", stored > 0, "Stored accounts", format!("{stored} in {}", paths::dial_home().display()));
+    add(
+        "vault",
+        stored > 0,
+        "Stored accounts",
+        format!("{stored} in {}", paths::dial_home().display()),
+    );
     for r in c.config.remotes.iter().filter(|_| remotes) {
         let label = format!("Remote {}", r.name);
         match c.remote_info(&Ctx::background(), r) {
             Err(e) => add("remote", false, &label, ui::error_text(&e)),
             Ok(i) => {
-                let detail = format!("{} · dial {} · {} accounts", i.host, i.version, i.profiles.len());
+                let detail = format!(
+                    "{} · dial {} · {} accounts",
+                    i.host,
+                    i.version,
+                    i.profiles.len()
+                );
                 add("remote", true, &label, detail);
             }
         }
@@ -131,9 +167,16 @@ pub fn doctor(args: Vec<String>) -> Result<()> {
     if o.json() {
         return print_json(&object! { "version": crate::VERSION, "home": home, "checks": checks });
     }
-    outln!("{}", ui::bold(&format!("dial {}  ·  {}", crate::VERSION, home.display())));
+    outln!(
+        "{}",
+        ui::bold(&format!("dial {}  ·  {}", crate::VERSION, home.display()))
+    );
     for ch in &checks {
-        let mark = if ch.ok { ui::green("✓") } else { ui::yellow("!") };
+        let mark = if ch.ok {
+            ui::green("✓")
+        } else {
+            ui::yellow("!")
+        };
         outln!("{mark} {:<24} {}", ch.label, ui::dim(&ch.detail));
     }
     Ok(())
@@ -146,7 +189,9 @@ fn fields(c: &Config) -> Result<Map<String, Value>> {
 pub fn config(args: Vec<String>) -> Result<()> {
     let o = Opts::parse(args, &[]);
     let cfg = Config::load();
-    let Some(key) = o.pos.first() else { return print_json(&cfg) };
+    let Some(key) = o.pos.first() else {
+        return print_json(&cfg);
+    };
     let current = fields(&cfg)?;
     let Some(text) = o.pos.get(1) else {
         return match current.get(key) {
@@ -162,7 +207,9 @@ pub fn config(args: Vec<String>) -> Result<()> {
     next.extend(current);
     next.insert(key.clone(), value);
     if next[key].is_null() {
-        next[key] = fields(&Config::zero())?.remove(key).unwrap_or_else(|| "".into());
+        next[key] = fields(&Config::zero())?
+            .remove(key)
+            .unwrap_or_else(|| "".into());
     }
     let next: Config = gojson::from_slice(gojson::to_compact(&next)?.as_bytes())
         .with_context(|| format!("invalid value for {key}"))?;

@@ -40,11 +40,21 @@ impl TestHome {
         std::env::set_var("DIAL_AGY_STORE", "file");
         // A `ps` that lists nothing, so CLIs running on this machine never
         // influence a test.
-        let home = TestHome { root, _guard: guard };
+        let home = TestHome {
+            root,
+            _guard: guard,
+        };
         home.script("bin/ps", "exit 0");
         let path = std::env::var("PATH").unwrap_or_default();
-        let base = path.split(':').filter(|p| !p.contains("dial-test-")).collect::<Vec<_>>().join(":");
-        std::env::set_var("PATH", format!("{}:{base}", home.root.join("bin").display()));
+        let base = path
+            .split(':')
+            .filter(|p| !p.contains("dial-test-"))
+            .collect::<Vec<_>>()
+            .join(":");
+        std::env::set_var(
+            "PATH",
+            format!("{}:{base}", home.root.join("bin").display()),
+        );
         home
     }
 
@@ -98,12 +108,18 @@ pub fn serve(mut handler: impl FnMut(Request) -> (u16, String) + Send + 'static)
             let mut line = String::new();
             conn.read_line(&mut line).unwrap();
             let path = line.split(' ').nth(1).unwrap_or("/");
-            let mut req = Request { url: path[1..].into(), token: String::new(), body: Value::Null };
+            let mut req = Request {
+                url: path[1..].into(),
+                token: String::new(),
+                body: Value::Null,
+            };
             let mut length = 0;
             loop {
                 let mut header = String::new();
                 conn.read_line(&mut header).unwrap();
-                let Some((name, value)) = header.trim().split_once(": ") else { break };
+                let Some((name, value)) = header.trim().split_once(": ") else {
+                    break;
+                };
                 match name.to_lowercase().as_str() {
                     "authorization" => req.token = value.trim_start_matches("Bearer ").into(),
                     "content-length" => length = value.parse().unwrap(),
@@ -114,7 +130,10 @@ pub fn serve(mut handler: impl FnMut(Request) -> (u16, String) + Send + 'static)
             conn.read_exact(&mut body).unwrap();
             req.body = serde_json::from_slice(&body).unwrap_or_default();
             let (status, text) = handler(req);
-            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", text.len());
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                text.len()
+            );
             conn.get_mut().write_all((head + &text).as_bytes()).unwrap();
         }
     });

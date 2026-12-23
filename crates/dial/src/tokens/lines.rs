@@ -38,18 +38,26 @@ mod tests {
 
     fn read(text: &str, whole: bool) -> (i64, Vec<String>) {
         let mut lines = Vec::new();
-        let (n, res) = each_line(text.as_bytes(), whole, |l| lines.push(String::from_utf8_lossy(l).into_owned()));
+        let (n, res) = each_line(text.as_bytes(), whole, |l| {
+            lines.push(String::from_utf8_lossy(l).into_owned())
+        });
         res.unwrap();
         (n, lines)
     }
 
     #[test]
     fn unfinished_lines_wait() {
-        assert_eq!(read("a\r\n\nbc", false), (4, vec!["a".into(), String::new()]));
+        assert_eq!(
+            read("a\r\n\nbc", false),
+            (4, vec!["a".into(), String::new()])
+        );
         assert_eq!(read("a\nbc", true), (4, vec!["a".into(), "bc".into()]));
         assert_eq!(read("a\n  ", true), (4, vec!["a".into()]));
         assert_eq!(read("", true), (0, vec![]));
         let long = "x".repeat(3 << 20);
-        assert_eq!(read(&format!("{long}\ny\n"), false), ((3 << 20) + 3, vec![long, "y".into()]));
+        assert_eq!(
+            read(&format!("{long}\ny\n"), false),
+            ((3 << 20) + 3, vec![long, "y".into()])
+        );
     }
 }

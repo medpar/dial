@@ -42,12 +42,21 @@ fn fetch() -> Result<Fx> {
     let xml = httpx::download(&Ctx::background(), FEED, Duration::from_secs(6))?;
     let (date, usd_per_eur) =
         parse(&String::from_utf8_lossy(&xml)).ok_or_else(|| anyhow!("no USD rate in ECB feed"))?;
-    Ok(Fx { date, usd_per_eur, fetched: Time::now(), ..Fx::default() })
+    Ok(Fx {
+        date,
+        usd_per_eur,
+        fetched: Time::now(),
+        ..Fx::default()
+    })
 }
 
 /// Reads the feed's `<Cube time='…'>` and `<Cube currency='USD' rate='…'/>`.
 fn parse(xml: &str) -> Option<(String, f64)> {
-    let cubes = || xml.split("<Cube").skip(1).filter_map(|t| t.split('>').next());
+    let cubes = || {
+        xml.split("<Cube")
+            .skip(1)
+            .filter_map(|t| t.split('>').next())
+    };
     let date = cubes().find_map(|tag| attribute(tag, "time"))?;
     let usd = cubes().find(|tag| attribute(tag, "currency") == Some("USD"))?;
     let rate = attribute(usd, "rate")?.parse().ok().filter(|r| *r > 0.0)?;
@@ -55,7 +64,9 @@ fn parse(xml: &str) -> Option<(String, f64)> {
 }
 
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let value = tag.split_whitespace().find_map(|a| a.strip_prefix(name)?.strip_prefix('='))?;
+    let value = tag
+        .split_whitespace()
+        .find_map(|a| a.strip_prefix(name)?.strip_prefix('='))?;
     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
     value[1..].split(quote).next()
 }
@@ -71,8 +82,14 @@ mod tests {
                 "<?xml version=\"1.0\"?>\n<gesmes:Envelope><Cube>\n\t<Cube time='2026-12-22'>\n\t\t<Cube currency='JPY' rate='171.2'/>\n{usd}\t</Cube></Cube></gesmes:Envelope>"
             )
         };
-        assert_eq!(parse(&feed("<Cube currency='USD' rate='1.1712'/>")), Some(("2026-12-22".into(), 1.1712)));
-        assert_eq!(parse(&feed("<Cube rate=\"1.2\" currency=\"USD\" />")), Some(("2026-12-22".into(), 1.2)));
+        assert_eq!(
+            parse(&feed("<Cube currency='USD' rate='1.1712'/>")),
+            Some(("2026-12-22".into(), 1.1712))
+        );
+        assert_eq!(
+            parse(&feed("<Cube rate=\"1.2\" currency=\"USD\" />")),
+            Some(("2026-12-22".into(), 1.2))
+        );
         assert_eq!(parse(&feed("")), None);
         assert_eq!(parse("<html>offline</html>"), None);
     }

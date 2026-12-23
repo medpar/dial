@@ -45,11 +45,17 @@ pub fn parse(file: &mut FileEntry) -> Result<()> {
     let mut messages: Vec<(String, Message)> = Vec::new();
     let mut position: HashMap<String, usize> = HashMap::new();
     let mut take = |text: &[u8]| {
-        let Some(doc) = json::parse::<Document>(text) else { return };
+        let Some(doc) = json::parse::<Document>(text) else {
+            return;
+        };
         if file.session.is_empty() {
             file.session = doc.session;
         }
-        for m in doc.messages.into_iter().chain(doc.set.into_iter().flat_map(|s| s.messages)) {
+        for m in doc
+            .messages
+            .into_iter()
+            .chain(doc.set.into_iter().flat_map(|s| s.messages))
+        {
             let key = if m.id.is_empty() { &m.timestamp } else { &m.id }.clone();
             match position.get(&key) {
                 Some(&i) => messages[i].1 = m,
@@ -61,21 +67,33 @@ pub fn parse(file: &mut FileEntry) -> Result<()> {
         }
     };
     if file.path.ends_with(".jsonl") {
-        data.split(|&b| b == b'\n').filter(|l| !l.trim_ascii().is_empty()).for_each(&mut take);
+        data.split(|&b| b == b'\n')
+            .filter(|l| !l.trim_ascii().is_empty())
+            .for_each(&mut take);
     } else {
         take(&data);
     }
     if file.session.is_empty() {
-        file.session = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        file.session = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
     }
 
     let mut models = ModelNames::default();
     for (key, m) in messages {
-        let Some(t) = m.tokens.filter(|_| m.kind == "gemini") else { continue };
+        let Some(t) = m.tokens.filter(|_| m.kind == "gemini") else {
+            continue;
+        };
         let r = Rec {
             id: hash_key(&["gm", &file.session, &key]),
             ts: unix_time(&m.timestamp),
-            model: models.get(if m.model.is_empty() { "gemini-unknown" } else { &m.model }),
+            model: models.get(if m.model.is_empty() {
+                "gemini-unknown"
+            } else {
+                &m.model
+            }),
             input: (t.input - t.cached).max(0) + t.tool,
             cr: t.cached,
             out: t.output + t.thoughts,
@@ -102,7 +120,10 @@ mod tests {
         let dir = fsutil::mkdir_temp(&std::env::temp_dir(), "dial-gemini-").unwrap();
         let path = dir.join("myproj/chats").join(name);
         fsutil::write_atomic(&path, text.as_bytes(), 0o600).unwrap();
-        let mut f = FileEntry { path: path.to_string_lossy().into_owned(), ..FileEntry::default() };
+        let mut f = FileEntry {
+            path: path.to_string_lossy().into_owned(),
+            ..FileEntry::default()
+        };
         parse(&mut f).unwrap();
         fsutil::remove_all(&dir).unwrap();
         f
@@ -120,7 +141,10 @@ mod tests {
         assert_eq!(f.recs.len(), 1);
         let r = &f.recs[0];
         assert_eq!((r.input, r.cr, r.out, r.rs), (605, 400, 70, 20));
-        assert_eq!((f.session.as_str(), f.cwd.as_str()), ("g1", "gemini:myproj"));
+        assert_eq!(
+            (f.session.as_str(), f.cwd.as_str()),
+            ("g1", "gemini:myproj")
+        );
     }
 
     #[test]
@@ -128,12 +152,17 @@ mod tests {
         let f = parse_text(
             "session-2.jsonl",
             concat!(
-                r#"{"kind":"main"}"#, "\n",
-                r#"{"$set":{"messages":[{"id":"a","type":"gemini","tokens":{"input":1,"output":1}}]}}"#, "\n\n",
+                r#"{"kind":"main"}"#,
+                "\n",
+                r#"{"$set":{"messages":[{"id":"a","type":"gemini","tokens":{"input":1,"output":1}}]}}"#,
+                "\n\n",
                 r#"{"$set":{"messages":[{"id":"a","type":"gemini","tokens":{"input":1,"output":9}},{"timestamp":"2026-12-01T10:00:00Z","type":"gemini","model":"x","tokens":{"output":2}}]}}"#,
             ),
         );
         assert_eq!(f.recs.iter().map(|r| r.out).collect::<Vec<_>>(), [9, 2]);
-        assert_eq!((f.session.as_str(), f.recs[0].model.as_ref()), ("session-2", "gemini-unknown"));
+        assert_eq!(
+            (f.session.as_str(), f.recs[0].model.as_ref()),
+            ("session-2", "gemini-unknown")
+        );
     }
 }

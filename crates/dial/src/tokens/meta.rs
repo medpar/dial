@@ -32,7 +32,10 @@ record!(DesktopSession {
 /// several CLI sessions (resumes, reconnects to a server), and every one of
 /// their transcripts belongs to it.
 pub fn desktop_session(path: &Path) -> Found {
-    let Some(d) = fsutil::read(path).ok().and_then(|data| json::parse::<DesktopSession>(&data)) else {
+    let Some(d) = fsutil::read(path)
+        .ok()
+        .and_then(|data| json::parse::<DesktopSession>(&data))
+    else {
         return Found::new();
     };
     if d.cli_session.is_empty() {
@@ -47,7 +50,11 @@ pub fn desktop_session(path: &Path) -> Found {
         created: d.created_at / 1000,
         updated: d.last_activity_at / 1000,
         source: "claude-desktop".into(),
-        account: if looks_uuid(&account) { format!("claude:{account}/{org}") } else { String::new() },
+        account: if looks_uuid(&account) {
+            format!("claude:{account}/{org}")
+        } else {
+            String::new()
+        },
         ssh_host: d.ssh.map_or(String::new(), |s| s.host),
         ..SessMeta::default()
     };
@@ -72,8 +79,12 @@ pub fn codex_threads(ctx: &Ctx, db: &Path) -> Option<Found> {
         if id.is_empty() {
             continue;
         }
-        let mut title = [r.str("title"), r.str("name")].into_iter().find(|t| !t.is_empty());
-        let title = title.take().unwrap_or_else(|| first_line(&r.str("first_user_message"), 80));
+        let mut title = [r.str("title"), r.str("name")]
+            .into_iter()
+            .find(|t| !t.is_empty());
+        let title = title
+            .take()
+            .unwrap_or_else(|| first_line(&r.str("first_user_message"), 80));
         let account = match r.str("creator_account_id") {
             a if a.is_empty() => a,
             a => format!("codex:{}/{a}", r.str("creator_user_id")),
@@ -117,7 +128,10 @@ pub fn antigravity_summaries(ctx: &Ctx, db: &Path) -> Option<Found> {
 
 /// Workspaces are a JSON list or, in older versions, separated by commas.
 fn first_workspace(list: &str) -> String {
-    if let Some(first) = serde_json::from_str::<Vec<String>>(list).ok().and_then(|l| l.into_iter().next()) {
+    if let Some(first) = serde_json::from_str::<Vec<String>>(list)
+        .ok()
+        .and_then(|l| l.into_iter().next())
+    {
         return first;
     }
     match list.find([',', '\n']) {
@@ -160,7 +174,10 @@ mod tests {
         let keys: Vec<&str> = found.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["claude:s1", "claude:s2", "claude:s1", "claude:s3"]);
         let m = &found[0].1;
-        assert_eq!((m.account.clone(), m.created), (format!("claude:{account}/org-1"), 1_796_119_200));
+        assert_eq!(
+            (m.account.clone(), m.created),
+            (format!("claude:{account}/org-1"), 1_796_119_200)
+        );
         assert_eq!(m.ssh_host, "root@box");
         fsutil::remove_all(&root).unwrap();
     }

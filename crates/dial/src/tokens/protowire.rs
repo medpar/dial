@@ -43,7 +43,9 @@ impl<'a> Message<'a> {
 
     /// "" when absent.
     pub fn str(&self, field: u64) -> String {
-        self.bytes.get(&field).map_or(String::new(), |b| String::from_utf8_lossy(b).into_owned())
+        self.bytes
+            .get(&field)
+            .map_or(String::new(), |b| String::from_utf8_lossy(b).into_owned())
     }
 
     pub fn sub(&self, field: u64) -> Option<Message<'a>> {
@@ -76,11 +78,19 @@ mod tests {
     #[test]
     fn fields_by_number() {
         // { 1: 150, 2: "hi", 3: { 1: 7 }, 1: 9, 4: fixed32 1 }
-        let b = [0x08, 0x96, 0x01, 0x12, 2, b'h', b'i', 0x1a, 2, 0x08, 7, 0x08, 9, 0x25, 1, 0, 0, 0];
+        let b = [
+            0x08, 0x96, 0x01, 0x12, 2, b'h', b'i', 0x1a, 2, 0x08, 7, 0x08, 9, 0x25, 1, 0, 0, 0,
+        ];
         let m = Message::parse(&b).unwrap();
-        assert_eq!((m.int(1), m.str(2).as_str(), m.int(4), m.int(9)), (150, "hi", 1, 0));
+        assert_eq!(
+            (m.int(1), m.str(2).as_str(), m.int(4), m.int(9)),
+            (150, "hi", 1, 0)
+        );
         assert_eq!(m.sub(3).unwrap().int(1), 7);
         assert!(m.sub(9).is_none());
-        assert!(Message::parse(&[0x0a, 50, 1]).is_none(), "truncated message parsed");
+        assert!(
+            Message::parse(&[0x0a, 50, 1]).is_none(),
+            "truncated message parsed"
+        );
     }
 }

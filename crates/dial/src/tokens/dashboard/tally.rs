@@ -66,7 +66,10 @@ impl<'a> Tally<'a> {
             facts: HashMap::new(),
             hours: HashMap::new(),
             sessions: HashMap::new(),
-            recent: Recent { per_minute: vec![0; 60], ..Recent::default() },
+            recent: Recent {
+                per_minute: vec![0; 60],
+                ..Recent::default()
+            },
             totals: Totals::default(),
             first: 0,
             last: 0,
@@ -91,12 +94,31 @@ impl<'a> Tally<'a> {
         let estimated = r.flags & ESTIMATED != 0;
 
         let flags = [(ESTIMATED, 1), (SIDE, 2), (FAST, 4)];
-        let flags = flags.into_iter().filter(|(f, _)| r.flags & f != 0).map(|(_, bit)| bit).sum();
-        let [platform, app, machine, account, project] =
-            [at.platform_index, at.app, at.machine, at.account, at.project].map(|i| i as i64);
+        let flags = flags
+            .into_iter()
+            .filter(|(f, _)| r.flags & f != 0)
+            .map(|(_, bit)| bit)
+            .sum();
+        let [platform, app, machine, account, project] = [
+            at.platform_index,
+            at.app,
+            at.machine,
+            at.account,
+            at.project,
+        ]
+        .map(|i| i as i64);
         accumulate(
             &mut self.facts,
-            [day, platform, app, machine, account, model as i64, project, flags],
+            [
+                day,
+                platform,
+                app,
+                machine,
+                account,
+                model as i64,
+                project,
+                flags,
+            ],
             [requests, r.input, r.cw5 + r.cw1, r.cr, r.out, r.rs, micros],
         );
         accumulate(
@@ -118,10 +140,15 @@ impl<'a> Tally<'a> {
             t.estimated += tokens;
         }
         if r.ts > 0 {
-            self.first = if self.first == 0 { r.ts } else { self.first.min(r.ts) };
+            self.first = if self.first == 0 {
+                r.ts
+            } else {
+                self.first.min(r.ts)
+            };
             self.last = self.last.max(r.ts);
         }
-        self.recent.add(self.now - r.ts, at.platform, tokens, micros, requests);
+        self.recent
+            .add(self.now - r.ts, at.platform, tokens, micros, requests);
         day
     }
 
@@ -135,7 +162,13 @@ impl<'a> Tally<'a> {
                 account: at.account,
                 ..Session::default()
             };
-            self.sessions.insert(at.session.clone(), SessionSums { session, tokens_by_model: BTreeMap::new() });
+            self.sessions.insert(
+                at.session.clone(),
+                SessionSums {
+                    session,
+                    tokens_by_model: BTreeMap::new(),
+                },
+            );
         }
         let s = self.sessions.get_mut(&at.session).expect("just inserted");
         // Subagents and copies of a session may know what its first file didn't.
@@ -154,8 +187,15 @@ impl<'a> Tally<'a> {
             .into_values()
             .map(|s| {
                 // The first of the models with the most tokens.
-                let main = s.tokens_by_model.iter().rev().max_by_key(|(_, tokens)| **tokens);
-                Session { model: main.filter(|(_, t)| **t >= 0).map_or(0, |(m, _)| *m), ..s.session }
+                let main = s
+                    .tokens_by_model
+                    .iter()
+                    .rev()
+                    .max_by_key(|(_, tokens)| **tokens);
+                Session {
+                    model: main.filter(|(_, t)| **t >= 0).map_or(0, |(m, _)| *m),
+                    ..s.session
+                }
             })
             .collect();
         list.sort_by(|a, b| b.end.cmp(&a.end).then_with(|| a.id.cmp(&b.id)));
@@ -164,11 +204,20 @@ impl<'a> Tally<'a> {
 
     /// The UTC times of the first and last dated records.
     pub fn period(&self) -> Option<(String, String)> {
-        (self.first > 0).then(|| (Time::from_unix(self.first).rfc3339(), Time::from_unix(self.last).rfc3339()))
+        (self.first > 0).then(|| {
+            (
+                Time::from_unix(self.first).rfc3339(),
+                Time::from_unix(self.last).rfc3339(),
+            )
+        })
     }
 }
 
-fn accumulate<K: Hash + Eq, const N: usize>(sums: &mut HashMap<K, [i64; N]>, key: K, values: [i64; N]) {
+fn accumulate<K: Hash + Eq, const N: usize>(
+    sums: &mut HashMap<K, [i64; N]>,
+    key: K,
+    values: [i64; N],
+) {
     let row = sums.entry(key).or_insert([0; N]);
     for (sum, v) in row.iter_mut().zip(values) {
         *sum += v;
@@ -196,14 +245,21 @@ impl SessionSums {
 
 impl Recent {
     fn add(&mut self, age: i64, platform: Platform, tokens: i64, micros: i64, requests: i64) {
-        for (hours, window) in [(1, &mut self.last_hour), (5, &mut self.last_5h), (24, &mut self.last_24h)] {
+        for (hours, window) in [
+            (1, &mut self.last_hour),
+            (5, &mut self.last_5h),
+            (24, &mut self.last_24h),
+        ] {
             if age <= hours * HOUR {
                 window.add(platform, tokens, micros, requests);
             }
         }
         // Oldest first; a record from the future has no minute.
         let minute = (HOUR - age).div_euclid(MINUTE);
-        if let Some(sum) = usize::try_from(minute).ok().and_then(|m| self.per_minute.get_mut(m)) {
+        if let Some(sum) = usize::try_from(minute)
+            .ok()
+            .and_then(|m| self.per_minute.get_mut(m))
+        {
             *sum += tokens;
         }
     }

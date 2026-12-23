@@ -134,14 +134,28 @@ struct RemoteStatus {
 }
 
 pub fn usage_options(c: &Core, force: bool) -> UsageOptions {
-    UsageOptions { max_age: c.config.usage_ttl_seconds as f64, force }
+    UsageOptions {
+        max_age: c.config.usage_ttl_seconds as f64,
+        force,
+    }
 }
 
 /// How the desktop app holds `p`: (kind, running, pid).
 fn desktop_place(d: &DesktopInfo, p: &Profile, active: bool) -> (&'static str, bool, i32) {
-    let main = |s: &DesktopStatus| if active && s.installed { ("main", s.running, 0) } else { ("", false, 0) };
+    let main = |s: &DesktopStatus| {
+        if active && s.installed {
+            ("main", s.running, 0)
+        } else {
+            ("", false, 0)
+        }
+    };
     match p.provider {
-        Provider::Claude => match d.claude.accounts.iter().find(|a| a.account_uuid == p.account_id) {
+        Provider::Claude => match d
+            .claude
+            .accounts
+            .iter()
+            .find(|a| a.account_uuid == p.account_id)
+        {
             Some(a) if a.live => ("main", a.running, a.pid),
             Some(a) if a.window => ("window", true, a.pid),
             Some(a) if a.saved => ("saved", false, 0),
@@ -169,7 +183,11 @@ fn profile_status(
         label: p.display().to_string(),
         active,
         logged_in,
-        auth_state: if logged_in { auth::UNKNOWN } else { auth::LOGGED_OUT },
+        auth_state: if logged_in {
+            auth::UNKNOWN
+        } else {
+            auth::LOGGED_OUT
+        },
         desktop: kind,
         desktop_running,
         desktop_pid,
@@ -224,8 +242,10 @@ fn profile_status(
 fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status {
     let ctx = Ctx::background();
     let refresh = refresh || force;
-    let providers: Vec<Provider> =
-        PROVIDERS.into_iter().filter(|p| only.is_none_or(|o| o == *p)).collect();
+    let providers: Vec<Provider> = PROVIDERS
+        .into_iter()
+        .filter(|p| only.is_none_or(|o| o == *p))
+        .collect();
     let generated_at = Time::now();
     c.sync_codex_windows();
     if refresh {
@@ -233,7 +253,10 @@ fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status
     }
     let desktop = DesktopInfo::load(c);
 
-    let all: Vec<Profile> = providers.iter().flat_map(|p| c.vault.list_or_empty(*p)).collect();
+    let all: Vec<Profile> = providers
+        .iter()
+        .flat_map(|p| c.vault.list_or_empty(*p))
+        .collect();
     let mut reports: HashMap<String, Report> = if refresh {
         c.usage(&ctx, &all, usage_options(c, force))
             .into_iter()
@@ -241,7 +264,9 @@ fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status
             .collect()
     } else {
         let cache = Cache::load();
-        all.iter().filter_map(|p| Some((p.reference(), cache.get(&p.reference())?))).collect()
+        all.iter()
+            .filter_map(|p| Some((p.reference(), cache.get(&p.reference())?)))
+            .collect()
     };
 
     let ps = procs::list();
@@ -285,7 +310,12 @@ fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status
         providers: r.providers.clone(),
         sync: PROVIDERS
             .into_iter()
-            .filter_map(|p| Some((p.as_str(), state.sync.get(&format!("{}:{p}", r.name))?.clone())))
+            .filter_map(|p| {
+                Some((
+                    p.as_str(),
+                    state.sync.get(&format!("{}:{p}", r.name))?.clone(),
+                ))
+            })
             .collect(),
     });
     let remotes = remotes.collect();
@@ -307,7 +337,12 @@ fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status
 pub fn status(args: Vec<String>) -> Result<()> {
     let o = Opts::parse(args, &["provider"]);
     let c = Core::new();
-    let st = build(&c, o.has_any(&["refresh", "r"]), o.has_any(&["force", "f"]), Provider::parse(o.get("provider")));
+    let st = build(
+        &c,
+        o.has_any(&["refresh", "r"]),
+        o.has_any(&["force", "f"]),
+        Provider::parse(o.get("provider")),
+    );
     if o.json() {
         return print_json(&st);
     }
@@ -325,8 +360,11 @@ pub fn provider_title(p: Provider) -> String {
 }
 
 fn render(st: &Status) {
-    let shown: Vec<&ProviderStatus> =
-        st.providers.iter().filter(|p| !p.profiles.is_empty() || p.live_state == "unsaved").collect();
+    let shown: Vec<&ProviderStatus> = st
+        .providers
+        .iter()
+        .filter(|p| !p.profiles.is_empty() || p.live_state == "unsaved")
+        .collect();
     if shown.is_empty() {
         outln!("No accounts yet. Start with:");
         outln!("  dial import               # import active Claude, Codex & Antigravity logins");
@@ -354,8 +392,16 @@ fn render_provider(ps: &ProviderStatus) {
             ui::yellow("!"),
             ps.live_email
         ),
-        "signed_out" => outln!("   {} {} CLI is currently signed out", ui::dim("·"), ps.display_name),
-        "env" => outln!("   {} Using {} (overrides saved accounts)", ui::yellow("!"), ps.live_env_var),
+        "signed_out" => outln!(
+            "   {} {} CLI is currently signed out",
+            ui::dim("·"),
+            ps.display_name
+        ),
+        "env" => outln!(
+            "   {} Using {} (overrides saved accounts)",
+            ui::yellow("!"),
+            ps.live_env_var
+        ),
         _ => {}
     }
     if ps.pending_reload {
@@ -364,9 +410,19 @@ fn render_provider(ps: &ProviderStatus) {
             ui::yellow("↻")
         );
     }
-    let width = ps.profiles.iter().map(|p| p.label.chars().count()).max().unwrap_or(0).clamp(12, 32);
+    let width = ps
+        .profiles
+        .iter()
+        .map(|p| p.label.chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(12, 32);
     for (i, p) in ps.profiles.iter().enumerate() {
-        let mark = if p.active { ui::green("● ") } else { "  ".into() };
+        let mark = if p.active {
+            ui::green("● ")
+        } else {
+            "  ".into()
+        };
         let mut label = ui::pad(&p.label, width);
         if p.active {
             label = ui::bold(&label);
@@ -421,15 +477,26 @@ fn render_remote(r: &RemoteStatus) {
             }
         })
         .collect();
-    let line = if parts.is_empty() { ui::dim("not synced yet") } else { parts.join("  ") };
-    let auto = if r.auto { String::new() } else { ui::dim(" (manual)") };
+    let line = if parts.is_empty() {
+        ui::dim("not synced yet")
+    } else {
+        parts.join("  ")
+    };
+    let auto = if r.auto {
+        String::new()
+    } else {
+        ui::dim(" (manual)")
+    };
     outln!("{} {}{auto}  {line}", ui::dim("⇄"), ui::bold(&r.name));
 }
 
 fn render_usage(r: Option<&Report>) {
     const INDENT: &str = "     ";
     let Some(r) = r else {
-        outln!("{INDENT}{}", ui::dim("usage not fetched yet — dial status --refresh"));
+        outln!(
+            "{INDENT}{}",
+            ui::dim("usage not fetched yet — dial status --refresh")
+        );
         return;
     };
     if r.windows.is_empty() && !r.error.is_empty() {
@@ -441,14 +508,25 @@ fn render_usage(r: Option<&Report>) {
             ui::dim(&format!("resets in {} ({})", ui::until(&t), ui::when(&t)))
         });
         let pct = ui::level(w.used_percent, &format!("{:3.0}%", w.used_percent));
-        outln!("{INDENT}{} {} {pct}  {reset}", ui::pad(&w.label, 18), ui::bar(w.used_percent, 20));
+        outln!(
+            "{INDENT}{} {} {pct}  {reset}",
+            ui::pad(&w.label, 18),
+            ui::bar(w.used_percent, 20)
+        );
     }
     if !r.extra.is_empty() {
-        let extras: Vec<String> = r.extra.iter().map(|e| format!("{}: {}", e.label, e.value)).collect();
+        let extras: Vec<String> = r
+            .extra
+            .iter()
+            .map(|e| format!("{}: {}", e.label, e.value))
+            .collect();
         outln!("{INDENT}{}", ui::dim(&extras.join(" · ")));
     }
     if r.stale && !r.error.is_empty() {
-        outln!("{INDENT}{}", ui::yellow(&format!("cached ({}): {}", ui::ago(&r.fetched_at), r.error)));
+        outln!(
+            "{INDENT}{}",
+            ui::yellow(&format!("cached ({}): {}", ui::ago(&r.fetched_at), r.error))
+        );
     }
 }
 
@@ -458,7 +536,9 @@ pub fn usage(args: Vec<String>) -> Result<()> {
     let profiles = if o.pos.is_empty() {
         c.vault.all().unwrap_or_default()
     } else {
-        (0..o.pos.len()).map(|i| account_arg(&c, &o, i)).collect::<Result<_>>()?
+        (0..o.pos.len())
+            .map(|i| account_arg(&c, &o, i))
+            .collect::<Result<_>>()?
     };
     let force = o.has_any(&["refresh", "r", "force"]);
     let reports = c.usage(&Ctx::background(), &profiles, usage_options(&c, force));
@@ -466,7 +546,12 @@ pub fn usage(args: Vec<String>) -> Result<()> {
         return print_json(&reports);
     }
     for (p, r) in profiles.iter().zip(&reports) {
-        outln!("{} {} {}", provider_title(p.provider), ui::bold(p.display()), ui::dim(&r.plan));
+        outln!(
+            "{} {} {}",
+            provider_title(p.provider),
+            ui::bold(p.display()),
+            ui::dim(&r.plan)
+        );
         render_usage(Some(r));
     }
     Ok(())
@@ -474,14 +559,21 @@ pub fn usage(args: Vec<String>) -> Result<()> {
 
 pub fn watch(args: Vec<String>) -> Result<()> {
     let o = Opts::parse(args, &["interval"]);
-    let interval =
-        time::parse_duration(&format!("{}s", o.get("interval"))).filter(|d| *d >= 15.0).unwrap_or(60.0);
+    let interval = time::parse_duration(&format!("{}s", o.get("interval")))
+        .filter(|d| *d >= 15.0)
+        .unwrap_or(60.0);
     loop {
         let st = build(&Core::new(), true, false, None);
         out!("\x1b[H\x1b[2J");
         let clock = Time::now().local().format("%H:%M:%S");
         let every = time::format_seconds(interval as i64);
-        outln!("{}", ui::dim(&format!("dial {} · {clock} · every {every} · ctrl-c to quit", crate::VERSION)));
+        outln!(
+            "{}",
+            ui::dim(&format!(
+                "dial {} · {clock} · every {every} · ctrl-c to quit",
+                crate::VERSION
+            ))
+        );
         outln!();
         render(&st);
         std::thread::sleep(Duration::from_secs_f64(interval));
@@ -500,8 +592,11 @@ pub fn waybar() -> Result<()> {
         };
         for p in &ps.profiles {
             let Some(r) = &p.usage else { continue };
-            let windows: String =
-                r.windows.iter().map(|w| format!(" {} {:.0}%", w.label, w.used_percent)).collect();
+            let windows: String = r
+                .windows
+                .iter()
+                .map(|w| format!(" {} {:.0}%", w.label, w.used_percent))
+                .collect();
             tip.push(format!("{} {}:{windows}", ps.provider, p.label));
             if p.active {
                 peak = peak.max(r.max());

@@ -39,8 +39,12 @@ const SHARED: [&str; 21] = [
 ];
 
 /// Links that earlier versions created and that must go.
-const NO_LONGER_SHARED: [&str; 4] =
-    ["sessions", "archived_sessions", "session_index.jsonl", "worktrees"];
+const NO_LONGER_SHARED: [&str; 4] = [
+    "sessions",
+    "archived_sessions",
+    "session_index.jsonl",
+    "worktrees",
+];
 
 /// Global-state keys a new window may inherit: plain preferences and remote
 /// host definitions. Everything else in .codex-global-state.json is tied to an

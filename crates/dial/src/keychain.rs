@@ -71,7 +71,11 @@ fn run(bin: &str, args: &[&str], stdin: Option<&[u8]>) -> Ran {
         Err(ExecError::TimedOut) => "timed out waiting for keychain".into(),
         _ => out.stderr_str(),
     };
-    Ran { stdout: out.stdout, stderr, res }
+    Ran {
+        stdout: out.stdout,
+        stderr,
+        res,
+    }
 }
 
 fn trim_newlines(mut b: Vec<u8>) -> Vec<u8> {
@@ -102,7 +106,10 @@ pub fn get(service: &str, account: &str) -> Result<Vec<u8>> {
         if r.stderr.contains("could not be found") || r.code() == 44 {
             return Err(KeychainError::NotFound.into());
         }
-        bail!("security find-generic-password {service:?}: {}", r.stderr.trim());
+        bail!(
+            "security find-generic-password {service:?}: {}",
+            r.stderr.trim()
+        );
     }
     let data = trim_newlines(r.stdout);
     // security -w prints binary payloads as lowercase hex with no 0x prefix,
@@ -149,7 +156,16 @@ pub fn set(service: &str, account: &str, data: &[u8]) -> Result<()> {
         Some(line) => run(SECURITY, &["-i"], Some(line.as_bytes())),
         None => run(
             SECURITY,
-            &["add-generic-password", "-U", "-a", account, "-s", service, "-X", &hex_data],
+            &[
+                "add-generic-password",
+                "-U",
+                "-a",
+                account,
+                "-s",
+                service,
+                "-X",
+                &hex_data,
+            ],
             None,
         ),
     };
@@ -160,11 +176,17 @@ pub fn set(service: &str, account: &str, data: &[u8]) -> Result<()> {
         0 => String::new(),
         c => format!(" (exit {c})"),
     };
-    bail!("keychain write to {service:?} did not persist{code}; unlock the login keychain and retry")
+    bail!(
+        "keychain write to {service:?} did not persist{code}; unlock the login keychain and retry"
+    )
 }
 
 fn stdin_line(service: &str, account: &str, data: &[u8], hex_data: &str) -> Option<String> {
-    let prefix = format!("add-generic-password -U -a {} -s {}", quote(account), quote(service));
+    let prefix = format!(
+        "add-generic-password -U -a {} -s {}",
+        quote(account),
+        quote(service)
+    );
     let line = format!("{prefix} -X {hex_data}\n");
     if line.len() < LINE_LIMIT {
         return Some(line);
@@ -183,9 +205,16 @@ pub fn delete(service: &str, account: &str) -> Result<()> {
     if !available() {
         return Ok(());
     }
-    let r = run(SECURITY, &item_args("delete-generic-password", service, account), None);
+    let r = run(
+        SECURITY,
+        &item_args("delete-generic-password", service, account),
+        None,
+    );
     if r.res.is_err() && !r.stderr.contains("could not be found") && r.code() != 44 {
-        bail!("security delete-generic-password {service:?}: {}", r.stderr.trim());
+        bail!(
+            "security delete-generic-password {service:?}: {}",
+            r.stderr.trim()
+        );
     }
     Ok(())
 }
@@ -195,12 +224,19 @@ pub fn linux_get(service: &str, username: &str) -> Result<Vec<u8>> {
     if !secret_tool_available() {
         return Err(KeychainError::Unavailable.into());
     }
-    let r = run("secret-tool", &["lookup", "service", service, "username", username], None);
+    let r = run(
+        "secret-tool",
+        &["lookup", "service", service, "username", username],
+        None,
+    );
     if r.res.is_err() {
         if r.code() == 1 && r.stderr.trim().is_empty() && r.stdout.is_empty() {
             return Err(KeychainError::NotFound.into());
         }
-        bail!("secret-tool lookup {service}/{username}: {}", r.stderr.trim());
+        bail!(
+            "secret-tool lookup {service}/{username}: {}",
+            r.stderr.trim()
+        );
     }
     Ok(trim_newlines(r.stdout))
 }
@@ -210,7 +246,11 @@ pub fn linux_set(service: &str, username: &str, label: &str, data: &[u8]) -> Res
     if !secret_tool_available() {
         return Err(KeychainError::Unavailable.into());
     }
-    let label = if label.is_empty() { format!("{service}:{username}") } else { label.to_string() };
+    let label = if label.is_empty() {
+        format!("{service}:{username}")
+    } else {
+        label.to_string()
+    };
     let label = format!("--label={label}");
     let r = run(
         "secret-tool",
@@ -218,7 +258,10 @@ pub fn linux_set(service: &str, username: &str, label: &str, data: &[u8]) -> Res
         Some(data),
     );
     if r.res.is_err() {
-        bail!("secret-tool store {service}/{username}: {}", r.stderr.trim());
+        bail!(
+            "secret-tool store {service}/{username}: {}",
+            r.stderr.trim()
+        );
     }
     Ok(())
 }
@@ -233,19 +276,32 @@ mod tests {
 
     #[test]
     fn password_details() {
-        assert_eq!(parse_password_detail("keychain: x\npassword: 0x7B7D  \"{}\"\n").unwrap(), b"{}");
-        assert_eq!(parse_password_detail("password: \"deadbeef\"\n").unwrap(), b"deadbeef");
+        assert_eq!(
+            parse_password_detail("keychain: x\npassword: 0x7B7D  \"{}\"\n").unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            parse_password_detail("password: \"deadbeef\"\n").unwrap(),
+            b"deadbeef"
+        );
         assert!(parse_password_detail("password: \n").is_none());
     }
 
     #[test]
     fn stdin_forms() {
         let short = stdin_line("svc", "me", b"hi", "6869").unwrap();
-        assert_eq!(short, "add-generic-password -U -a \"me\" -s \"svc\" -X 6869\n");
+        assert_eq!(
+            short,
+            "add-generic-password -U -a \"me\" -s \"svc\" -X 6869\n"
+        );
         let text = vec![b'"'; 1000];
-        assert!(stdin_line("s", "a", &text, &hex(&text)).unwrap().contains(" -X "));
+        assert!(stdin_line("s", "a", &text, &hex(&text))
+            .unwrap()
+            .contains(" -X "));
         let text = vec![b'a'; 2500];
-        assert!(stdin_line("s", "a", &text, &hex(&text)).unwrap().contains(" -w "));
+        assert!(stdin_line("s", "a", &text, &hex(&text))
+            .unwrap()
+            .contains(" -w "));
         let big = vec![b'a'; 5000];
         assert!(stdin_line("s", "a", &big, &hex(&big)).is_none());
     }

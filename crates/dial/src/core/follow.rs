@@ -45,12 +45,16 @@ impl Core {
             let cur = desktop::claude_slice::account_in(&desktop::CLAUDE.data_dir());
             let prev = s.active.get(CLAUDE_DESKTOP).cloned().unwrap_or_default();
             if cur.logged_in && prev != cur.account_uuid {
-                s.active.insert(CLAUDE_DESKTOP.into(), cur.account_uuid.clone());
+                s.active
+                    .insert(CLAUDE_DESKTOP.into(), cur.account_uuid.clone());
                 s.switched.insert(CLAUDE_DESKTOP.into(), Time::now());
                 state_changed = true;
                 let key = self.desktop_account_key(&cur.account_uuid);
                 tokens::record_switch(CLAUDE_DESKTOP, &key, Time::now());
-                if let Some(p) = self.claude_profile_for(&cur.account_uuid).filter(|_| !prev.is_empty()) {
+                if let Some(p) = self
+                    .claude_profile_for(&cur.account_uuid)
+                    .filter(|_| !prev.is_empty())
+                {
                     // The desktop login wins over a CLI change seen just now.
                     if let Some(i) = changed.iter().position(|c| c.provider == Provider::Claude) {
                         changed.remove(i);
@@ -62,6 +66,9 @@ impl Core {
         if state_changed {
             let _ = s.save();
         }
-        changed.iter().flat_map(|p| self.sync_remotes(ctx, p)).collect()
+        changed
+            .iter()
+            .flat_map(|p| self.sync_remotes(ctx, p))
+            .collect()
     }
 }

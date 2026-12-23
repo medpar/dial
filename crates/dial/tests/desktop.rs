@@ -8,7 +8,11 @@ use std::path::Path;
 fn write_desktop(dir: &Path, account: &str, marker: &str) {
     std::fs::create_dir_all(dir.join("Local Storage/leveldb")).unwrap();
     std::fs::write(dir.join("Cookies"), format!("cookies-{marker}")).unwrap();
-    std::fs::write(dir.join("Local Storage/leveldb/000001.log"), format!("ls-{marker}")).unwrap();
+    std::fs::write(
+        dir.join("Local Storage/leveldb/000001.log"),
+        format!("ls-{marker}"),
+    )
+    .unwrap();
     let cfg = json!({
         "darkMode": "dark",
         "lastKnownAccountUuid": account,
@@ -24,10 +28,16 @@ fn park_and_unpark() {
     write_desktop(&data, "acct-A", "A");
 
     assert_eq!(slice::park(&data).unwrap().account_uuid, "acct-A");
-    assert!(!data.join("Cookies").exists(), "cookies left behind after park");
+    assert!(
+        !data.join("Cookies").exists(),
+        "cookies left behind after park"
+    );
     assert!(!slice::account_in(&data).logged_in);
     let cfg: Value = serde_json::from_str(&read(data.join("config.json"))).unwrap();
-    assert_eq!(cfg["darkMode"], "dark", "preferences stay in the app's config");
+    assert_eq!(
+        cfg["darkMode"], "dark",
+        "preferences stay in the app's config"
+    );
     assert!(slice::account_in(&slice::home("acct-A")).logged_in);
 
     // Sign B in, then switch back to A: B gets parked, A restored.
@@ -39,7 +49,10 @@ fn park_and_unpark() {
     let live = slice::account_in(&data);
     assert!(live.logged_in && live.account_uuid == "acct-A");
     assert!(slice::account_in(&slice::home("acct-B")).logged_in);
-    assert!(!slice::account_in(&slice::home("acct-A")).logged_in, "a slice lives in exactly one place");
+    assert!(
+        !slice::account_in(&slice::home("acct-A")).logged_in,
+        "a slice lives in exactly one place"
+    );
     assert!(slice::unpark("acct-missing", &data).is_err());
 }
 
@@ -50,7 +63,10 @@ fn adopt_and_reconcile() {
     let dir = slice::new_signin_dir().unwrap();
     write_desktop(&dir, "acct-N", "N");
     let a = slice::adopt_signin(&dir).unwrap();
-    assert_eq!((a.account_uuid.as_str(), a.dir), ("acct-N", slice::home("acct-N")));
+    assert_eq!(
+        (a.account_uuid.as_str(), a.dir),
+        ("acct-N", slice::home("acct-N"))
+    );
     // Re-signing replaces the login inside an existing home.
     let dir = slice::new_signin_dir().unwrap();
     write_desktop(&dir, "acct-N", "N2");
@@ -87,8 +103,14 @@ fn codex_home_shares_setup_but_not_state() {
     codex_home::prepare(&work, false).unwrap();
     let got: Value = serde_json::from_str(&read(work.join(".codex-global-state.json"))).unwrap();
     assert_eq!(got, json!({"electron-saved-workspace-roots": ["/w"]}));
-    assert!(!work.join("sessions").is_symlink(), "sessions must not be shared");
-    assert_eq!(std::fs::read_link(work.join("config.toml")).unwrap(), home.path(".codex/config.toml"));
+    assert!(
+        !work.join("sessions").is_symlink(),
+        "sessions must not be shared"
+    );
+    assert_eq!(
+        std::fs::read_link(work.join("config.toml")).unwrap(),
+        home.path(".codex/config.toml")
+    );
 
     // An old (v1) home: shared sessions link and a full copy of main's state.
     let old = codex_home::home("legacy");
@@ -96,7 +118,10 @@ fn codex_home_shares_setup_but_not_state() {
     std::os::unix::fs::symlink(home.path(".codex/sessions"), old.join("sessions")).unwrap();
     std::fs::write(old.join(".codex-global-state.json"), &state).unwrap();
     codex_home::prepare(&old, true).unwrap();
-    assert!(old.join("sessions").is_symlink(), "a busy home is not migrated");
+    assert!(
+        old.join("sessions").is_symlink(),
+        "a busy home is not migrated"
+    );
     codex_home::prepare(&old, false).unwrap();
     assert!(!old.join("sessions").is_symlink());
     assert!(!read(old.join(".codex-global-state.json")).contains("env_main"));

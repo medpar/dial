@@ -55,7 +55,11 @@ impl Roots {
         let (home, dial, gemini) = (paths::home(), paths::dial_home(), paths::gemini_dir());
         // Several names can lead to one directory; each is read once.
         let mut seen = HashSet::new();
-        let mut resolve = |p: &Path| fs::canonicalize(p).ok().filter(|real| seen.insert(real.clone()));
+        let mut resolve = |p: &Path| {
+            fs::canonicalize(p)
+                .ok()
+                .filter(|real| seen.insert(real.clone()))
+        };
 
         let fixed = [
             paths::claude_config_dir().join("projects"),
@@ -63,9 +67,16 @@ impl Roots {
             home.join(".config/claude/projects"),
         ];
         let runs = fsutil::glob(&dial.join("run/claude/*/projects"));
-        let claude = fixed.iter().chain(&runs).filter_map(|p| resolve(p)).collect();
+        let claude = fixed
+            .iter()
+            .chain(&runs)
+            .filter_map(|p| resolve(p))
+            .collect();
 
-        let mut homes = vec![(paths::codex_home(), String::new()), (home.join(".codex"), String::new())];
+        let mut homes = vec![
+            (paths::codex_home(), String::new()),
+            (home.join(".codex"), String::new()),
+        ];
         for h in fsutil::glob(&dial.join("desktop/codex/*/home")) {
             let id = h.parent().map(file_name).unwrap_or_default();
             homes.push((h, format!("codex:{id}")));
@@ -113,7 +124,9 @@ impl Roots {
                 if !root.is_symlink() {
                     walk(&root, usize::MAX, &mut |path, meta| {
                         let name = file_name(path);
-                        if name.starts_with("rollout-") && (name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")) {
+                        if name.starts_with("rollout-")
+                            && (name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
+                        {
                             out.extend(Candidate::new(path, Source::Codex, &home.profile, meta));
                         }
                     });
@@ -127,7 +140,9 @@ impl Roots {
                 if !has_suffix(path, ".db") {
                     return;
                 }
-                let Some(mut c) = Candidate::new(path, Source::Antigravity, "", meta) else { return };
+                let Some(mut c) = Candidate::new(path, Source::Antigravity, "", meta) else {
+                    return;
+                };
                 // A live conversation writes to its -wal file first.
                 if let Ok(wal) = fs::metadata(wal_path(path)) {
                     c.size += wal.len() as i64;
@@ -156,17 +171,24 @@ pub fn wal_path(db: &Path) -> PathBuf {
 }
 
 pub fn file_name(p: &Path) -> String {
-    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    p.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn has_suffix(p: &Path, suffix: &str) -> bool {
-    p.as_os_str().as_encoded_bytes().ends_with(suffix.as_bytes())
+    p.as_os_str()
+        .as_encoded_bytes()
+        .ends_with(suffix.as_bytes())
 }
 
 /// Visits the files under `dir`, up to `depth` directories down, without
 /// following symlinks.
 fn walk(dir: &Path, depth: usize, f: &mut impl FnMut(&Path, &Metadata)) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let Ok(kind) = e.file_type() else { continue };
         if kind.is_dir() {

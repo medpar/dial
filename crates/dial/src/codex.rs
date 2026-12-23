@@ -59,12 +59,17 @@ pub fn live_path() -> PathBuf {
 }
 
 fn claim(m: &Map<String, Value>, k: &str) -> String {
-    m.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
+    m.get(k)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 impl Auth {
     pub fn parse(data: &[u8]) -> Result<Auth> {
-        Ok(Auth { raw: gojson::raw_map(data)? })
+        Ok(Auth {
+            raw: gojson::raw_map(data)?,
+        })
     }
 
     pub fn load(path: &Path) -> Result<Auth> {
@@ -98,7 +103,8 @@ impl Auth {
     }
 
     fn set_last_refresh(&mut self, t: Time) {
-        self.raw.insert("last_refresh".into(), gojson::raw(&t.utc().rfc3339_nano()));
+        self.raw
+            .insert("last_refresh".into(), gojson::raw(&t.utc().rfc3339_nano()));
     }
 
     /// Whether this auth carries a ChatGPT login.
@@ -108,8 +114,13 @@ impl Auth {
 
     pub fn identity(&self) -> Identity {
         let t = self.tokens();
-        let mut id = Identity { account_id: t.account_id, ..Identity::default() };
-        let Some(c) = jwt::claims(&t.id_token) else { return id };
+        let mut id = Identity {
+            account_id: t.account_id,
+            ..Identity::default()
+        };
+        let Some(c) = jwt::claims(&t.id_token) else {
+            return id;
+        };
         id.email = claim(&c, "email");
         id.name = claim(&c, "name");
         if let Some(Value::Object(au)) = c.get(AUTH_CLAIM) {
@@ -239,7 +250,11 @@ impl UsageWindow {
         };
         usage::Window {
             key: format!("{prefix}{key}"),
-            label: if prefix.is_empty() { label } else { format!("Code review · {}", label.to_lowercase()) },
+            label: if prefix.is_empty() {
+                label
+            } else {
+                format!("Code review · {}", label.to_lowercase())
+            },
             used_percent: self.used_percent,
             window_seconds: self.limit_window_seconds,
             resets_at,
@@ -252,7 +267,10 @@ impl UsageWindow {
 pub fn fetch_usage(ctx: &Ctx, a: &Auth) -> Result<Report> {
     let bearer = format!("Bearer {}", a.tokens().access_token);
     let account = a.identity().account_id;
-    let mut headers = vec![("Authorization", bearer.as_str()), ("User-Agent", USER_AGENT)];
+    let mut headers = vec![
+        ("Authorization", bearer.as_str()),
+        ("User-Agent", USER_AGENT),
+    ];
     if !account.is_empty() {
         headers.push(("ChatGPT-Account-Id", &account));
     }
@@ -270,17 +288,32 @@ fn report(r: UsageResp) -> Report {
     };
     if let Some(l) = r.rate_limit {
         rep.limit_reached = l.limit_reached;
-        rep.windows.extend(l.primary_window.into_iter().chain(l.secondary_window).map(|w| w.into_window("")));
+        rep.windows.extend(
+            l.primary_window
+                .into_iter()
+                .chain(l.secondary_window)
+                .map(|w| w.into_window("")),
+        );
     }
     if let Some(w) = r.code_review_rate_limit.and_then(|l| l.primary_window) {
         rep.windows.push(w.into_window("review-"));
     }
     if let Some(c) = r.credits.filter(|c| c.has_credits || c.unlimited) {
-        let value = if c.unlimited { "unlimited".into() } else { c.balance };
-        rep.extra.push(Extra { label: "Credits".into(), value });
+        let value = if c.unlimited {
+            "unlimited".into()
+        } else {
+            c.balance
+        };
+        rep.extra.push(Extra {
+            label: "Credits".into(),
+            value,
+        });
     }
     if let Some(c) = r.rate_limit_reset_credits.filter(|c| c.available_count > 0) {
-        rep.extra.push(Extra { label: "Limit resets available".into(), value: c.available_count.to_string() });
+        rep.extra.push(Extra {
+            label: "Limit resets available".into(),
+            value: c.available_count.to_string(),
+        });
     }
     rep
 }
@@ -324,7 +357,11 @@ mod tests {
         let rep = report(r);
         let labels: Vec<_> = rep.windows.iter().map(|w| w.label.as_str()).collect();
         assert_eq!(labels, ["5h session", "Weekly", "Code review · weekly"]);
-        assert!(rep.limit_reached && rep.windows[1].resets_at.is_some() && rep.windows[2].resets_at.is_none());
+        assert!(
+            rep.limit_reached
+                && rep.windows[1].resets_at.is_some()
+                && rep.windows[2].resets_at.is_none()
+        );
         assert_eq!(rep.extra[0].value, "12.5");
         assert_eq!(rep.extra[1].value, "2");
     }

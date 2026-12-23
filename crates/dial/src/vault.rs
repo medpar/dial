@@ -76,7 +76,10 @@ impl Serialize for Provider {
 impl<'de> Deserialize<'de> for Provider {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
-        Ok(PROVIDERS.into_iter().find(|p| p.as_str() == s).unwrap_or_default())
+        Ok(PROVIDERS
+            .into_iter()
+            .find(|p| p.as_str() == s)
+            .unwrap_or_default())
     }
 }
 
@@ -149,7 +152,10 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
 /// A short non-reversible fingerprint of a token.
@@ -172,7 +178,13 @@ impl Profile {
             return;
         }
         let mut out = vec![fp.to_string()];
-        out.extend(self.prev_refresh_fps.iter().filter(|x| !x.is_empty() && *x != fp).take(4).cloned());
+        out.extend(
+            self.prev_refresh_fps
+                .iter()
+                .filter(|x| !x.is_empty() && *x != fp)
+                .take(4)
+                .cloned(),
+        );
         self.prev_refresh_fps = out;
     }
 
@@ -185,7 +197,11 @@ impl Profile {
         match self.provider {
             Provider::Codex => format!("codex:{}/{}", self.user_id, self.account_id),
             Provider::Antigravity => {
-                let id = if self.account_id.is_empty() { &self.email } else { &self.account_id };
+                let id = if self.account_id.is_empty() {
+                    &self.email
+                } else {
+                    &self.account_id
+                };
                 format!("antigravity:{}", id.to_lowercase())
             }
             _ => format!("claude:{}/{}", self.account_id, self.org_id),
@@ -199,7 +215,10 @@ impl Profile {
 
     /// The short human label for lists and the menu bar.
     pub fn display(&self) -> &str {
-        [&self.label, &self.email].into_iter().find(|s| !s.is_empty()).unwrap_or(&self.id)
+        [&self.label, &self.email]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&self.id)
     }
 
     /// Whether the user has paused this profile.
@@ -221,7 +240,9 @@ impl Default for Vault {
 
 impl Vault {
     pub fn open() -> Vault {
-        Vault { root: paths::dial_home().join("profiles") }
+        Vault {
+            root: paths::dial_home().join("profiles"),
+        }
     }
 
     pub fn dir(&self, p: Provider, id: &str) -> PathBuf {
@@ -233,7 +254,14 @@ impl Vault {
         let entries = match fsutil::try_read_dir(&dir) {
             Ok(e) => e,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(err) => return Err(fsutil::PathError { op: "open", path: dir, err }.into()),
+            Err(err) => {
+                return Err(fsutil::PathError {
+                    op: "open",
+                    path: dir,
+                    err,
+                }
+                .into())
+            }
         };
         let mut out: Vec<Profile> = entries
             .iter()
@@ -241,7 +269,10 @@ impl Vault {
             .filter_map(|e| self.get(p, &e.name).ok())
             .collect();
         out.sort_by(|a, b| {
-            b.pinned.cmp(&a.pinned).then(a.order.cmp(&b.order)).then(a.created_at.cmp(&b.created_at))
+            b.pinned
+                .cmp(&a.pinned)
+                .then(a.order.cmp(&b.order))
+                .then(a.created_at.cmp(&b.created_at))
         });
         Ok(out)
     }
@@ -298,8 +329,11 @@ impl Vault {
             bail!("{p} profile {new_id:?} already exists");
         }
         let from = self.dir(p, old_id);
-        std::fs::rename(&from, &to)
-            .map_err(|err| fsutil::PathError { op: "rename", path: from, err })?;
+        std::fs::rename(&from, &to).map_err(|err| fsutil::PathError {
+            op: "rename",
+            path: from,
+            err,
+        })?;
         self.save(&self.get(p, &new_id)?)
     }
 
@@ -308,7 +342,9 @@ impl Vault {
         if key.is_empty() {
             return None;
         }
-        self.list_or_empty(p).into_iter().find(|prof| eq_fold(&prof.key(), key))
+        self.list_or_empty(p)
+            .into_iter()
+            .find(|prof| eq_fold(&prof.key(), key))
     }
 
     /// `base`, or `base-2`, `base-3`… if taken.
@@ -351,7 +387,8 @@ impl Vault {
             let low = r.to_lowercase();
             for p in &provs {
                 matches.extend(self.list_or_empty(*p).into_iter().filter(|x| {
-                    x.id.to_lowercase().starts_with(&low) || x.label.to_lowercase().starts_with(&low)
+                    x.id.to_lowercase().starts_with(&low)
+                        || x.label.to_lowercase().starts_with(&low)
                 }));
             }
         }
@@ -401,7 +438,10 @@ mod tests {
             ("Work Account!", "work-account"),
             ("@x", "x"),
             ("  ", "account"),
-            ("a-very-long-label-that-goes-beyond-the-limit", "a-very-long-label-that-goes-beyo"),
+            (
+                "a-very-long-label-that-goes-beyond-the-limit",
+                "a-very-long-label-that-goes-beyo",
+            ),
         ] {
             assert_eq!(slug(i), o, "{i:?}");
         }
@@ -431,15 +471,30 @@ mod tests {
             (Provider::Claude, "home", "Home", "b@me.com"),
             (Provider::Codex, "work", "Codex Work", "a@corp.com"),
         ] {
-            v.save(&Profile { id: id.into(), provider: p, label: label.into(), email: email.into(), ..Default::default() })
-                .unwrap();
+            v.save(&Profile {
+                id: id.into(),
+                provider: p,
+                label: label.into(),
+                email: email.into(),
+                ..Default::default()
+            })
+            .unwrap();
         }
-        assert_eq!(v.resolve("claude:work", None).unwrap().reference(), "claude:work");
+        assert_eq!(
+            v.resolve("claude:work", None).unwrap().reference(),
+            "claude:work"
+        );
         assert_eq!(v.resolve("cc/2", None).unwrap().id, "home");
         assert_eq!(v.resolve("b@ME.com", None).unwrap().id, "home");
         assert_eq!(v.resolve("ho", None).unwrap().id, "home");
-        assert_eq!(v.resolve("work", None).unwrap_err().to_string(), "\"work\" is ambiguous: claude:work, codex:work");
-        assert_eq!(v.resolve("zzz", None).unwrap_err().to_string(), "no profile matches \"zzz\"");
+        assert_eq!(
+            v.resolve("work", None).unwrap_err().to_string(),
+            "\"work\" is ambiguous: claude:work, codex:work"
+        );
+        assert_eq!(
+            v.resolve("zzz", None).unwrap_err().to_string(),
+            "no profile matches \"zzz\""
+        );
         assert_eq!(v.unique_id(Provider::Claude, "work"), "work-2");
         v.rename(Provider::Claude, "home", "Casa").unwrap();
         assert_eq!(v.get(Provider::Claude, "casa").unwrap().label, "Home");

@@ -193,7 +193,10 @@ impl State {
 pub fn update(f: impl FnOnce(&mut State)) {
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock();
-    let _lock = Lock::acquire(&paths::dial_home().join("state.lock"), Duration::from_secs(2));
+    let _lock = Lock::acquire(
+        &paths::dial_home().join("state.lock"),
+        Duration::from_secs(2),
+    );
     let mut s = State::load();
     f(&mut s);
     let _ = s.save();

@@ -1,7 +1,10 @@
 //! `dial remote …`, and the agent that answers it on the other machine.
 
 use super::accounts::login_options;
-use super::{account_arg, need, need_streamed, object, outcome, print_json, provider_arg, streamed, tokens, Opts};
+use super::{
+    account_arg, need, need_streamed, object, outcome, print_json, provider_arg, streamed, tokens,
+    Opts,
+};
 use crate::core::{remote_follows, ApplyRequest, ApplyResponse, Core, RemoteInfo, RemoteProfile};
 use crate::ctx::Ctx;
 use crate::gojson::raw;
@@ -28,7 +31,12 @@ pub fn remote(args: Vec<String>) -> Result<()> {
         "ls" | "list" => list(&c, &o),
         "status" => status(&c, &ctx, &o),
         "install" | "update" => {
-            need_streamed(&o, &emit, 2, "dial remote install <name> [--local-dir dist]")?;
+            need_streamed(
+                &o,
+                &emit,
+                2,
+                "dial remote install <name> [--local-dir dist]",
+            )?;
             streamed(&emit, install(&c, &ctx, &o, &emit))
         }
         "seed" => {
@@ -47,7 +55,12 @@ pub fn remote(args: Vec<String>) -> Result<()> {
             if !res.ok {
                 bail!("{}: {}", r.name, res.message);
             }
-            ui::ok(&format!("{} {} → {}", r.name, p.provider.display_name(), res.message));
+            ui::ok(&format!(
+                "{} {} → {}",
+                r.name,
+                p.provider.display_name(),
+                res.message
+            ));
             Ok(())
         }
         "rm-account" => {
@@ -97,7 +110,11 @@ fn add(c: Core, ctx: &Ctx, o: &Opts) -> Result<()> {
         3,
         "dial remote add <name> <ssh-target> [--providers claude,codex,antigravity] [--manual] [--dial path]",
     )?;
-    let providers = o.get("providers").split(',').map(str::trim).filter(|p| !p.is_empty());
+    let providers = o
+        .get("providers")
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
     let r = Remote {
         name: o.pos[1].trim().into(),
         ssh: o.pos[2].trim().into(),
@@ -130,7 +147,10 @@ fn add(c: Core, ctx: &Ctx, o: &Opts) -> Result<()> {
         )),
         Err(e) => {
             let e = ui::error_text(&e);
-            ui::warn(&format!("Saved {}, but dial is not reachable yet: {e}", r.name));
+            ui::warn(&format!(
+                "Saved {}, but dial is not reachable yet: {e}",
+                r.name
+            ));
             outln!("Install dial remotely with: dial remote install {}", r.name);
         }
     }
@@ -159,8 +179,17 @@ fn list(c: &Core, o: &Opts) -> Result<()> {
     }
     for r in list {
         let mode = if r.auto { "follows switches" } else { "manual" };
-        let provs = if r.providers.is_empty() { "all providers".into() } else { r.providers.join(",") };
-        outln!("{:<14} {:<28} {mode:<18} {}", r.name, r.ssh, ui::dim(&provs));
+        let provs = if r.providers.is_empty() {
+            "all providers".into()
+        } else {
+            r.providers.join(",")
+        };
+        outln!(
+            "{:<14} {:<28} {mode:<18} {}",
+            r.name,
+            r.ssh,
+            ui::dim(&provs)
+        );
     }
     Ok(())
 }
@@ -213,14 +242,25 @@ fn status(c: &Core, ctx: &Ctx, o: &Opts) -> Result<()> {
     for ch in &checks {
         match &ch.info {
             Some(info) => render_check(ch.name, info, &local),
-            None => outln!("{} {} ({}): {}", ui::red("✗"), ui::bold(ch.name), ch.ssh, ch.error),
+            None => outln!(
+                "{} {} ({}): {}",
+                ui::red("✗"),
+                ui::bold(ch.name),
+                ch.ssh,
+                ch.error
+            ),
         }
     }
     Ok(())
 }
 
 fn render_check(name: &str, info: &RemoteInfo, local: &[Profile]) {
-    outln!("{} {} {}", ui::bold(name), info.host, ui::dim(&format!("dial {}", info.version)));
+    outln!(
+        "{} {} {}",
+        ui::bold(name),
+        info.host,
+        ui::dim(&format!("dial {}", info.version))
+    );
     let mut have: BTreeMap<&str, &RemoteProfile> =
         info.profiles.iter().map(|p| (p.key.as_str(), p)).collect();
     for p in local {
@@ -240,7 +280,9 @@ fn render_check(name: &str, info: &RemoteInfo, local: &[Profile]) {
 
 fn install(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
     let r = c.remote(&o.pos[1])?;
-    let local_dir = Some(o.get("local-dir")).filter(|d| !d.is_empty()).map(Path::new);
+    let local_dir = Some(o.get("local-dir"))
+        .filter(|d| !d.is_empty())
+        .map(Path::new);
     let version = ssh::install(ctx, &r, local_dir, emit)?;
     if emit.is_some() {
         let msg = format!("Installed {version} on {}", r.name);
@@ -248,7 +290,10 @@ fn install(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
     } else if o.json() {
         print_json(&object! { "ok": true, "version": version })?;
     } else {
-        ui::ok(&format!("Installed {version} on {} (keepalive cron configured every 3h)", r.name));
+        ui::ok(&format!(
+            "Installed {version} on {} (keepalive cron configured every 3h)",
+            r.name
+        ));
     }
     Ok(())
 }
@@ -270,7 +315,10 @@ fn missing_accounts(c: &Core, ctx: &Ctx, r: &Remote) -> Result<Vec<Profile>> {
 fn seed(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
     let r = c.remote(&o.pos[1])?;
     let profiles = if o.has("all") {
-        emit.status(&format!("Checking which accounts are missing on {}…", r.name));
+        emit.status(&format!(
+            "Checking which accounts are missing on {}…",
+            r.name
+        ));
         let missing = missing_accounts(c, ctx, &r)?;
         if missing.is_empty() {
             let msg = format!("{} already has fresh logins for every account", r.name);
@@ -283,7 +331,9 @@ fn seed(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
         }
         missing
     } else {
-        (2..o.pos.len()).map(|i| account_arg(c, o, i)).collect::<Result<_>>()?
+        (2..o.pos.len())
+            .map(|i| account_arg(c, o, i))
+            .collect::<Result<_>>()?
     };
     let quiet = emit.is_some() || o.json();
     let mut seeded = Vec::new();
@@ -293,7 +343,10 @@ fn seed(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
             c.share(ctx, &r, p, o.has("activate"))
         } else {
             let provider = p.provider.display_name();
-            emit.status(&format!("Sign in as {} ({provider}) in your browser for {}…", p.email, r.name));
+            emit.status(&format!(
+                "Sign in as {} ({provider}) in your browser for {}…",
+                p.email, r.name
+            ));
             if !quiet {
                 outln!(
                     "{} Minting separate {provider} login for {} — sign in as {}",
@@ -311,7 +364,11 @@ fn seed(c: &Core, ctx: &Ctx, o: &Opts, emit: &Emitter) -> Result<()> {
         let Err(e) = resp else {
             seeded.push(p.reference());
             if !quiet {
-                ui::ok(&format!("{} now has its own login for {}", r.name, p.display()));
+                ui::ok(&format!(
+                    "{} now has its own login for {}",
+                    r.name,
+                    p.display()
+                ));
             }
             continue;
         };

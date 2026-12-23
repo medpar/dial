@@ -122,7 +122,9 @@ impl Visitor<'_> for OneOf {
     }
     fn visit_str<E: de::Error>(self, s: &str) -> Result<Self::Value, E> {
         let exact = self.0.iter().find(|k| **k == s);
-        Ok(exact.or_else(|| self.0.iter().find(|k| k.eq_ignore_ascii_case(s))).copied())
+        Ok(exact
+            .or_else(|| self.0.iter().find(|k| k.eq_ignore_ascii_case(s)))
+            .copied())
     }
 }
 
@@ -202,7 +204,15 @@ mod tests {
 
     #[test]
     fn rejects_what_is_not_the_document() {
-        for s in [&br#"{"name":1}"#[..], br#"{"count":1.5}"#, br#"{"count":"1"}"#, br#"{"name":"a""#, br#"{} x"#, b"[]", b"null"] {
+        for s in [
+            &br#"{"name":1}"#[..],
+            br#"{"count":1.5}"#,
+            br#"{"count":"1"}"#,
+            br#"{"name":"a""#,
+            br#"{} x"#,
+            b"[]",
+            b"null",
+        ] {
             assert!(doc(s).is_none(), "{}", String::from_utf8_lossy(s));
         }
     }
@@ -211,8 +221,14 @@ mod tests {
     fn repairs_text() {
         let name = |s: &[u8]| doc(s).unwrap().name;
         assert_eq!(name(br#"{"name":"cut \ud83d"}"#), "cut \u{fffd}");
-        assert_eq!(name(br#"{"name":"\ud83d\ude00 \ud83d\ud83d\ude00"}"#), "😀 \u{fffd}😀");
-        assert_eq!(name(b"{\"name\":\"a\xff\xe2\x82b\"}"), "a\u{fffd}\u{fffd}\u{fffd}b");
+        assert_eq!(
+            name(br#"{"name":"\ud83d\ude00 \ud83d\ud83d\ude00"}"#),
+            "😀 \u{fffd}😀"
+        );
+        assert_eq!(
+            name(b"{\"name\":\"a\xff\xe2\x82b\"}"),
+            "a\u{fffd}\u{fffd}\u{fffd}b"
+        );
         assert_eq!(name(br#"{"other":"\ud83d","name":"b"}"#), "b");
     }
 }

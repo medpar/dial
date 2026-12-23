@@ -10,13 +10,19 @@ use std::process::Command;
 use std::time::Duration;
 
 pub fn binary() -> Option<PathBuf> {
-    exec::look_path("sqlite3").or_else(|| Some(PathBuf::from("/usr/bin/sqlite3")).filter(|p| p.exists()))
+    exec::look_path("sqlite3")
+        .or_else(|| Some(PathBuf::from("/usr/bin/sqlite3")).filter(|p| p.exists()))
 }
 
 fn run(ctx: &Ctx, db: &Path, format: &[&str], sql: &str, limit: Duration) -> (Vec<u8>, Result<()>) {
-    let Some(bin) = binary() else { return (Vec::new(), Err(anyhow!("sqlite3 not found"))) };
+    let Some(bin) = binary() else {
+        return (Vec::new(), Err(anyhow!("sqlite3 not found")));
+    };
     let mut cmd = Command::new(bin);
-    cmd.args(["-readonly", "-batch"]).args(format).arg(db).arg(sql);
+    cmd.args(["-readonly", "-batch"])
+        .args(format)
+        .arg(db)
+        .arg(sql);
     let (out, res) = exec::run(&ctx.with_timeout(limit), &mut cmd, None);
     let res = res.map_err(|e| match out.stderr_str().trim() {
         "" => anyhow!("{e}"),
@@ -27,7 +33,13 @@ fn run(ctx: &Ctx, db: &Path, format: &[&str], sql: &str, limit: Duration) -> (Ve
 
 /// Rows as "a|b|c" lines, along with whatever was printed before a failure.
 pub fn lines(ctx: &Ctx, db: &Path, sql: &str) -> (Vec<u8>, Result<()>) {
-    run(ctx, db, &["-noheader", "-separator", "|"], sql, Duration::from_secs(60))
+    run(
+        ctx,
+        db,
+        &["-noheader", "-separator", "|"],
+        sql,
+        Duration::from_secs(60),
+    )
 }
 
 /// A row by column name.
@@ -84,7 +96,13 @@ mod tests {
             ("s".into(), json!(" 42x")),
             ("z".into(), Value::Null),
         ]));
-        assert_eq!((row.str("n"), row.str("f"), row.str("z")), ("1796119200".into(), "13".into(), String::new()));
-        assert_eq!((row.int("n"), row.int("f"), row.int("s"), row.int("z")), (1_796_119_200, 12, 42, 0));
+        assert_eq!(
+            (row.str("n"), row.str("f"), row.str("z")),
+            ("1796119200".into(), "13".into(), String::new())
+        );
+        assert_eq!(
+            (row.int("n"), row.int("f"), row.int("s"), row.int("z")),
+            (1_796_119_200, 12, 42, 0)
+        );
     }
 }

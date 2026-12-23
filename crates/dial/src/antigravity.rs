@@ -62,11 +62,16 @@ impl fmt::Display for AgyError {
 impl std::error::Error for AgyError {}
 
 pub fn is(e: &anyhow::Error, kind: AgyError) -> bool {
-    e.chain().any(|c| c.downcast_ref::<AgyError>() == Some(&kind))
+    e.chain()
+        .any(|c| c.downcast_ref::<AgyError>() == Some(&kind))
 }
 
-const ENV_AUTH_VARS: [&str; 4] =
-    ["GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "GOOGLE_GENAI_USE_VERTEXAI"];
+const ENV_AUTH_VARS: [&str; 4] = [
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "AGY_ADC_AUTH",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+];
 
 /// The name of any env var overriding Google account auth.
 pub fn active_env_auth() -> Option<&'static str> {
@@ -134,11 +139,13 @@ impl Credential {
     }
 
     fn id_claim(&self, name: &str) -> Option<String> {
-        [self.str("id_token"), self.token().id_token].iter().find_map(|tok| {
-            let claims = jwt::claims(tok)?;
-            let v = claims.get(name)?.as_str()?.trim();
-            (!v.is_empty()).then(|| v.to_string())
-        })
+        [self.str("id_token"), self.token().id_token]
+            .iter()
+            .find_map(|tok| {
+                let claims = jwt::claims(tok)?;
+                let v = claims.get(name)?.as_str()?.trim();
+                (!v.is_empty()).then(|| v.to_string())
+            })
     }
 
     pub fn email(&self) -> String {
@@ -170,7 +177,9 @@ impl Credential {
     }
 
     pub fn expiry(&self) -> Option<Time> {
-        Time::parse(&self.token().expiry).map(|t| t.utc()).filter(|t| !t.is_zero())
+        Time::parse(&self.token().expiry)
+            .map(|t| t.utc())
+            .filter(|t| !t.is_zero())
     }
 
     /// Matches `vault::Profile::key` for antigravity profiles.
@@ -191,7 +200,9 @@ impl Credential {
 
     /// Whether this has a fresher access or refresh token than `o`.
     pub fn newer(&self, o: Option<&Credential>) -> bool {
-        let Some(o) = o.filter(|o| o.has_login()) else { return self.has_login() };
+        let Some(o) = o.filter(|o| o.has_login()) else {
+            return self.has_login();
+        };
         if !self.has_login() {
             return false;
         }
@@ -243,7 +254,11 @@ impl Credential {
 /// Unwraps hex, base64 and encoded keyring envelopes.
 pub fn decode_raw(raw: &[u8]) -> Vec<u8> {
     let mut s = String::from_utf8_lossy(raw).trim().to_string();
-    if let Some(b) = s.strip_prefix("0x").or(s.strip_prefix("0X")).and_then(unhex) {
+    if let Some(b) = s
+        .strip_prefix("0x")
+        .or(s.strip_prefix("0X"))
+        .and_then(unhex)
+    {
         s = String::from_utf8_lossy(&b).trim().to_string();
     }
     let unwrapped = if let Some(b) = s.strip_prefix(KEYRING_B64_PREFIX) {
@@ -327,7 +342,11 @@ impl Default for Target {
                 standalone,
                 standalone_unified,
             },
-            None => Target { standalone, standalone_unified, ..Target::file(&paths::home()) },
+            None => Target {
+                standalone,
+                standalone_unified,
+                ..Target::file(&paths::home())
+            },
         }
     }
 }
@@ -378,7 +397,9 @@ impl Target {
     pub fn read_both(&self) -> Vec<Credential> {
         let mut out: Vec<Credential> = Vec::new();
         for slot in [&self.unified, &self.legacy] {
-            let Ok(c) = slot.read().and_then(|raw| Credential::parse(&raw)) else { continue };
+            let Ok(c) = slot.read().and_then(|raw| Credential::parse(&raw)) else {
+                continue;
+            };
             let email = c.email();
             if c.has_login() && !email.is_empty() && !out.iter().any(|o| o.email() == email) {
                 out.push(c);
@@ -426,10 +447,12 @@ fn touch(path: &Path) -> Result<()> {
 }
 
 fn force_file_storage() -> bool {
-    ["DIAL_AGY_STORE", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"].iter().any(|k| {
-        let v = paths::env(k).unwrap_or_default().trim().to_lowercase();
-        matches!(v.as_str(), "file" | "1" | "true")
-    })
+    ["DIAL_AGY_STORE", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]
+        .iter()
+        .any(|k| {
+            let v = paths::env(k).unwrap_or_default().trim().to_lowercase();
+            matches!(v.as_str(), "file" | "1" | "true")
+        })
 }
 
 fn is_wsl() -> bool {
@@ -510,7 +533,9 @@ pub fn fetch_usage(
     cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
 
     let (out, res) = exec::run(&ctx, &mut cmd, None);
-    let refreshed = staged.and_then(|(_scratch, t)| t.read().ok()).filter(Credential::has_login);
+    let refreshed = staged
+        .and_then(|(_scratch, t)| t.read().ok())
+        .filter(Credential::has_login);
     let report = match res {
         Ok(()) => parse_usage_json(&out.stdout),
         Err(e) => Err(usage_failure(&out.stderr_str(), &e)),
@@ -595,7 +620,9 @@ pub fn parse_usage_json(data: &[u8]) -> Result<Report> {
         let mut buckets: Vec<&Bucket> = g.buckets.iter().collect();
         buckets.sort_by_key(rank);
         for b in buckets {
-            let Some(rem) = b.remaining_fraction else { continue };
+            let Some(rem) = b.remaining_fraction else {
+                continue;
+            };
             let mut used = (1.0 - rem.clamp(0.0, 1.0)) * 100.0;
             if used >= 99.9 {
                 used = 100.0;
@@ -612,7 +639,9 @@ pub fn parse_usage_json(data: &[u8]) -> Result<Report> {
                 label: format!("{} · {win_label}", short_group_name(&g.name)),
                 group: g.name.clone(),
                 used_percent: used,
-                resets_at: Time::parse(&b.reset_time).filter(|t| t.unix() > 0).map(|t| t.utc()),
+                resets_at: Time::parse(&b.reset_time)
+                    .filter(|t| t.unix() > 0)
+                    .map(|t| t.utc()),
                 window_seconds,
             });
         }
@@ -685,14 +714,23 @@ mod tests {
     #[test]
     fn missing_login() {
         let home = temp();
-        assert!(is(&Target::file(&home.0).read().unwrap_err(), AgyError::NoLogin));
+        assert!(is(
+            &Target::file(&home.0).read().unwrap_err(),
+            AgyError::NoLogin
+        ));
     }
 
     #[test]
     fn merging_refreshed_tokens() {
-        let mut old = cred(r#"{"id_token_email":"a@b.com","token":{"access_token":"old","refresh_token":"rt","expiry":"2026-12-16T08:00:00Z","scope":"s"}}"#);
-        let newer = cred(r#"{"id_token_email":"a@b.com","token":{"access_token":"new","refresh_token":"rt","expiry":"2026-12-16T10:00:00Z"}}"#);
-        let other = cred(r#"{"id_token_email":"x@y.com","token":{"access_token":"bad","refresh_token":"rt","expiry":"2026-12-16T12:00:00Z"}}"#);
+        let mut old = cred(
+            r#"{"id_token_email":"a@b.com","token":{"access_token":"old","refresh_token":"rt","expiry":"2026-12-16T08:00:00Z","scope":"s"}}"#,
+        );
+        let newer = cred(
+            r#"{"id_token_email":"a@b.com","token":{"access_token":"new","refresh_token":"rt","expiry":"2026-12-16T10:00:00Z"}}"#,
+        );
+        let other = cred(
+            r#"{"id_token_email":"x@y.com","token":{"access_token":"bad","refresh_token":"rt","expiry":"2026-12-16T12:00:00Z"}}"#,
+        );
         assert!(!old.merge_refreshed(&other));
         assert!(newer.newer(Some(&old)) && !old.newer(Some(&newer)));
         assert!(old.merge_refreshed(&newer));
@@ -705,8 +743,19 @@ mod tests {
     #[test]
     fn usage_json() {
         let rep = parse_usage_json(br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"g-w","name":"Weekly","window":"weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T20:00:00Z"},{"id":"g-5","name":"5h","window":"5h","remaining_fraction":0.95,"reset_time":"2026-12-16T14:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-5","name":"5h","window":"5h","remaining_fraction":0.0}]}]}}}"#).unwrap();
-        let got: Vec<_> = rep.windows.iter().map(|w| (w.label.as_str(), w.used_percent.round())).collect();
-        assert_eq!(got, [("Gemini · 5h", 5.0), ("Gemini · Weekly", 30.0), ("Claude/GPT · 5h", 100.0)]);
+        let got: Vec<_> = rep
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used_percent.round()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Gemini · 5h", 5.0),
+                ("Gemini · Weekly", 30.0),
+                ("Claude/GPT · 5h", 100.0)
+            ]
+        );
         assert!(rep.limit_reached);
         assert!(parse_usage_json(br#"{"status":"ERROR"}"#).is_err());
     }
@@ -723,7 +772,9 @@ echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"G
 "#;
         fsutil::write_private(&bin, script.as_bytes()).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let c = cred(r#"{"id_token_email":"a@b.com","unified":true,"token":{"access_token":"old-at","refresh_token":"rt","expiry":"2025-01-01T00:00:00Z"}}"#);
+        let c = cred(
+            r#"{"id_token_email":"a@b.com","unified":true,"token":{"access_token":"old-at","refresh_token":"rt","expiry":"2025-01-01T00:00:00Z"}}"#,
+        );
         let (rep, fresh) = fetch_usage(&Ctx::background(), &bin, Some(&c));
         assert_eq!(rep.unwrap().windows[0].used_percent.round(), 20.0);
         assert_eq!(fresh.unwrap().token().access_token, "refreshed-at");

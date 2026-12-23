@@ -56,23 +56,34 @@ pub fn claude_run_dir(id: &str) -> PathBuf {
 
 fn read_pids(file: &Path) -> Vec<i32> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    text.split_whitespace().filter_map(|f| f.parse().ok()).collect()
+    text.split_whitespace()
+        .filter_map(|f| f.parse().ok())
+        .collect()
 }
 
 pub(super) fn pid_alive(home: &Path) -> bool {
-    read_pids(&home.join(PID_FILE)).into_iter().any(|pid| pid > 0 && exec::alive(pid))
+    read_pids(&home.join(PID_FILE))
+        .into_iter()
+        .any(|pid| pid > 0 && exec::alive(pid))
 }
 
 fn append_pid(file: &Path, pid: i32) {
-    let f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(file);
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(file);
     if let Ok(mut f) = f {
         let _ = writeln!(f, "{pid}");
     }
 }
 
 fn remove_pid(file: &Path, pid: i32) {
-    let keep: Vec<String> =
-        read_pids(file).into_iter().filter(|&n| n != pid && exec::alive(n)).map(|n| n.to_string()).collect();
+    let keep: Vec<String> = read_pids(file)
+        .into_iter()
+        .filter(|&n| n != pid && exec::alive(n))
+        .map(|n| n.to_string())
+        .collect();
     if keep.is_empty() {
         let _ = std::fs::remove_file(file);
     } else {
@@ -165,7 +176,10 @@ impl Core {
     /// its exit code.
     pub fn run(&self, ctx: &Ctx, p: &Profile, args: &[String]) -> Result<i32> {
         if p.provider == Provider::Antigravity {
-            bail!("agy uses a single unified session; run `dial use agy:{}` then `agy`", p.id);
+            bail!(
+                "agy uses a single unified session; run `dial use agy:{}` then `agy`",
+                p.id
+            );
         }
         let (var, home) = self.private_home(ctx, p)?;
         let bin = find_binary(p.provider.as_str())?;
@@ -216,7 +230,11 @@ pub fn find_binary(name: &str) -> Result<PathBuf> {
         "/snap/bin".into(),
         "/usr/bin".into(),
     ];
-    match dirs.into_iter().map(|d| d.join(name)).find(|p| exec::is_executable(p)) {
+    match dirs
+        .into_iter()
+        .map(|d| d.join(name))
+        .find(|p| exec::is_executable(p))
+    {
         Some(p) => Ok(p),
         None => bail!("{name} not found in PATH"),
     }

@@ -35,9 +35,17 @@ struct TypeDef {
 
 #[derive(Debug, Default)]
 enum Kind {
-    Array { elem: TypeId, len: i64 },
-    Slice { elem: TypeId },
-    Map { key: TypeId, elem: TypeId },
+    Array {
+        elem: TypeId,
+        len: i64,
+    },
+    Slice {
+        elem: TypeId,
+    },
+    Map {
+        key: TypeId,
+        elem: TypeId,
+    },
     Struct(Vec<(String, TypeId)>),
     /// A type that encodes itself; its value is a byte string.
     #[default]
@@ -145,7 +153,10 @@ impl Schema {
         let slot = self.defs.len();
         let id = FIRST_USER + slot as TypeId;
         self.ids.insert(RustType::of::<T>(), id);
-        self.defs.push(TypeDef { name: name.into(), kind: Kind::Opaque });
+        self.defs.push(TypeDef {
+            name: name.into(),
+            kind: Kind::Opaque,
+        });
         self.defs[slot].kind = kind(self);
         id
     }
@@ -156,7 +167,12 @@ impl Schema {
         fields: impl FnOnce(&mut Schema) -> Vec<(&'static str, TypeId)>,
     ) -> TypeId {
         self.define::<T>(name, |s| {
-            Kind::Struct(fields(s).into_iter().map(|(name, id)| (name.to_string(), id)).collect())
+            Kind::Struct(
+                fields(s)
+                    .into_iter()
+                    .map(|(name, id)| (name.to_string(), id))
+                    .collect(),
+            )
         })
     }
 }
@@ -218,7 +234,10 @@ impl TypeDef {
         };
         put_uint(out, kind);
         let mut fields = Fields::new(out);
-        fields.put(&Common { name: self.name.clone(), id });
+        fields.put(&Common {
+            name: self.name.clone(),
+            id,
+        });
         match &self.kind {
             Kind::Array { elem, len } => {
                 fields.put(elem);
@@ -229,9 +248,15 @@ impl TypeDef {
                 fields.put(key);
                 fields.put(elem);
             }
-            Kind::Struct(list) => {
-                fields.put(&list.iter().map(|(name, id)| Common { name: name.clone(), id: *id }).collect::<Vec<_>>())
-            }
+            Kind::Struct(list) => fields.put(
+                &list
+                    .iter()
+                    .map(|(name, id)| Common {
+                        name: name.clone(),
+                        id: *id,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             Kind::Opaque => {}
         }
         fields.end();
@@ -253,7 +278,10 @@ gob_struct!(Common { "Name" => name, "Id" => id });
 
 /// Splits `n` bytes off the front of `data`.
 fn take<'a>(data: &mut &'a [u8], n: u64) -> Result<&'a [u8]> {
-    match usize::try_from(n).ok().and_then(|n| data.split_at_checked(n)) {
+    match usize::try_from(n)
+        .ok()
+        .and_then(|n| data.split_at_checked(n))
+    {
         Some((head, rest)) => {
             *data = rest;
             Ok(head)
@@ -271,7 +299,9 @@ fn take_uint(data: &mut &[u8]) -> Result<u64> {
     if width > 8 {
         bail!("gob: encoded unsigned integer out of range");
     }
-    Ok(take(data, u64::from(width))?.iter().fold(0, |v, &b| v << 8 | u64::from(b)))
+    Ok(take(data, u64::from(width))?
+        .iter()
+        .fold(0, |v, &b| v << 8 | u64::from(b)))
 }
 
 /// Walks one message.
@@ -283,7 +313,11 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(data: &'a [u8], types: &'a Types) -> Reader<'a> {
-        Reader { data, types, names: HashSet::new() }
+        Reader {
+            data,
+            types,
+            names: HashSet::new(),
+        }
     }
 
     fn take(&mut self, n: u64) -> Result<&'a [u8]> {
@@ -338,7 +372,11 @@ impl<'a> Reader<'a> {
         mut f: impl FnMut(&mut Self, &str, TypeId) -> Result<()>,
     ) -> Result<()> {
         let types = self.types;
-        let Some(TypeDef { kind: Kind::Struct(list), .. }) = types.get(&wire) else {
+        let Some(TypeDef {
+            kind: Kind::Struct(list),
+            ..
+        }) = types.get(&wire)
+        else {
             bail!("gob: type mismatch: expected a struct");
         };
         self.fields(|r, i| match list.get(i) {
@@ -403,10 +441,16 @@ impl<'a> Reader<'a> {
                 Ok(())
             })?;
             def.kind = match kind {
-                0 => Kind::Array { elem: ids[0], len: ids[1] },
+                0 => Kind::Array {
+                    elem: ids[0],
+                    len: ids[1],
+                },
                 1 => Kind::Slice { elem: ids[0] },
                 2 => Kind::Struct(std::mem::take(&mut list)),
-                3 => Kind::Map { key: ids[0], elem: ids[1] },
+                3 => Kind::Map {
+                    key: ids[0],
+                    elem: ids[1],
+                },
                 4..=6 => Kind::Opaque,
                 _ => bail!("gob: malformed type definition"),
             };
@@ -536,7 +580,10 @@ where
     [i64; N]: Default,
 {
     fn describe(schema: &mut Schema) -> TypeId {
-        schema.define::<Self>("", |_| Kind::Array { elem: INT, len: N as i64 })
+        schema.define::<Self>("", |_| Kind::Array {
+            elem: INT,
+            len: N as i64,
+        })
     }
     fn is_zero(&self) -> bool {
         false
@@ -548,7 +595,11 @@ where
         }
     }
     fn decode(&mut self, wire: TypeId, r: &mut Reader<'_>) -> Result<()> {
-        let Some(TypeDef { kind: Kind::Array { elem: INT, .. }, .. }) = r.types.get(&wire) else {
+        let Some(TypeDef {
+            kind: Kind::Array { elem: INT, .. },
+            ..
+        }) = r.types.get(&wire)
+        else {
             bail!("gob: type mismatch: expected an array of integers");
         };
         if r.count()? != N {
@@ -563,7 +614,9 @@ where
 
 impl<T: Gob> Gob for Vec<T> {
     fn describe(schema: &mut Schema) -> TypeId {
-        schema.define::<Self>("", |s| Kind::Slice { elem: T::describe(s) })
+        schema.define::<Self>("", |s| Kind::Slice {
+            elem: T::describe(s),
+        })
     }
     fn is_zero(&self) -> bool {
         self.is_empty()
@@ -575,7 +628,11 @@ impl<T: Gob> Gob for Vec<T> {
         }
     }
     fn decode(&mut self, wire: TypeId, r: &mut Reader<'_>) -> Result<()> {
-        let Some(TypeDef { kind: Kind::Slice { elem }, .. }) = r.types.get(&wire) else {
+        let Some(TypeDef {
+            kind: Kind::Slice { elem },
+            ..
+        }) = r.types.get(&wire)
+        else {
             bail!("gob: type mismatch: expected a list");
         };
         let n = r.count()?;
@@ -593,7 +650,10 @@ impl<T: Gob> Gob for Vec<T> {
 /// Always written, even when empty: readers tell "no entries" from "unknown".
 impl<K: Gob + Ord, V: Gob> Gob for BTreeMap<K, V> {
     fn describe(schema: &mut Schema) -> TypeId {
-        schema.define::<Self>("", |s| Kind::Map { key: K::describe(s), elem: V::describe(s) })
+        schema.define::<Self>("", |s| Kind::Map {
+            key: K::describe(s),
+            elem: V::describe(s),
+        })
     }
     fn is_zero(&self) -> bool {
         false
@@ -606,7 +666,11 @@ impl<K: Gob + Ord, V: Gob> Gob for BTreeMap<K, V> {
         }
     }
     fn decode(&mut self, wire: TypeId, r: &mut Reader<'_>) -> Result<()> {
-        let Some(TypeDef { kind: Kind::Map { key, elem }, .. }) = r.types.get(&wire) else {
+        let Some(TypeDef {
+            kind: Kind::Map { key, elem },
+            ..
+        }) = r.types.get(&wire)
+        else {
             bail!("gob: type mismatch: expected a map");
         };
         for _ in 0..r.count()? {
@@ -651,7 +715,11 @@ impl Gob for Time {
     }
     fn encode(&self, out: &mut Vec<u8>) {
         let offset = self.offset_secs();
-        let (minutes, seconds) = if offset == 0 { (-1, 0) } else { (offset / 60, offset % 60) };
+        let (minutes, seconds) = if offset == 0 {
+            (-1, 0)
+        } else {
+            (offset / 60, offset % 60)
+        };
         let mut b = vec![if seconds == 0 { 1 } else { 2 }];
         b.extend((self.unix() + YEAR_1).to_be_bytes());
         b.extend(self.subsec_nanos().to_be_bytes());
@@ -662,7 +730,13 @@ impl Gob for Time {
         put_bytes(out, &b);
     }
     fn decode(&mut self, wire: TypeId, r: &mut Reader<'_>) -> Result<()> {
-        if !matches!(r.types.get(&wire), Some(TypeDef { kind: Kind::Opaque, .. })) {
+        if !matches!(
+            r.types.get(&wire),
+            Some(TypeDef {
+                kind: Kind::Opaque,
+                ..
+            })
+        ) {
             bail!("gob: type mismatch: expected a timestamp");
         }
         let b = r.bytes()?;
@@ -672,9 +746,18 @@ impl Gob for Time {
             _ => bail!("Time.UnmarshalBinary: unsupported version or length"),
         };
         let mut r = Reader::new(&b[1..], r.types);
-        let mut big_endian = |n| Ok::<_, anyhow::Error>(r.take(n)?.iter().fold(0u64, |v, &b| v << 8 | u64::from(b)));
-        let (secs, nanos, minutes) = (big_endian(8)? as i64, big_endian(4)? as u32, big_endian(2)? as i16);
-        let offset = if minutes == -1 { 0 } else { i32::from(minutes) * 60 + seconds };
+        let mut big_endian =
+            |n| Ok::<_, anyhow::Error>(r.take(n)?.iter().fold(0u64, |v, &b| v << 8 | u64::from(b)));
+        let (secs, nanos, minutes) = (
+            big_endian(8)? as i64,
+            big_endian(4)? as u32,
+            big_endian(2)? as i16,
+        );
+        let offset = if minutes == -1 {
+            0
+        } else {
+            i32::from(minutes) * 60 + seconds
+        };
         *self = Time::with_offset(secs.wrapping_sub(YEAR_1), nanos, offset);
         Ok(())
     }
@@ -715,7 +798,10 @@ mod tests {
     gob_struct!(Older { "OK" => ok, "Items" => items, "ID" => id, "Gone" => gone });
 
     fn newer() -> Newer {
-        let item = |name: &str, count| Item { name: name.into(), count };
+        let item = |name: &str, count| Item {
+            name: name.into(),
+            count,
+        };
         Newer {
             extra: [("k".to_string(), vec![item("x", -1), item("", 0)])].into(),
             tag: Some(item("t", i64::MIN)),
@@ -737,7 +823,15 @@ mod tests {
     #[test]
     fn fields_are_matched_by_name() {
         let (new, old): (Newer, Older) = (newer(), decode(&encode(&newer())).unwrap());
-        assert_eq!(old, Older { ok: true, items: new.items, id: new.id, gone: String::new() });
+        assert_eq!(
+            old,
+            Older {
+                ok: true,
+                items: new.items,
+                id: new.id,
+                gone: String::new()
+            }
+        );
     }
 
     #[test]

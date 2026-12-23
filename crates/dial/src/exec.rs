@@ -92,13 +92,20 @@ pub fn run(ctx: &Ctx, cmd: &mut Command, stdin: Option<&[u8]>) -> (Output, Resul
     if ctx.cancelled() {
         return (Output::default(), Err(ExecError::Cancelled));
     }
-    cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             let name = cmd.get_program().to_string_lossy().into_owned();
-            return (Output::default(), Err(ExecError::Start(start_error(&name, &e))));
+            return (
+                Output::default(),
+                Err(ExecError::Start(start_error(&name, &e))),
+            );
         }
     };
     if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
@@ -163,7 +170,11 @@ pub fn wait(ctx: &Ctx, child: &mut Child) -> Result<(), ExecError> {
         if ctx.done() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(if ctx.cancelled() { ExecError::Cancelled } else { ExecError::TimedOut });
+            return Err(if ctx.cancelled() {
+                ExecError::Cancelled
+            } else {
+                ExecError::TimedOut
+            });
         }
         std::thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(15));
@@ -178,10 +189,15 @@ pub fn output(cmd: &mut Command) -> Result<Vec<u8>, ExecError> {
 
 /// Runs a command for its effect, ignoring its output.
 pub fn quiet(cmd: &mut Command) -> Result<(), ExecError> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     match cmd.status() {
         Ok(s) => check(s),
-        Err(e) => Err(ExecError::Start(start_error(&cmd.get_program().to_string_lossy(), &e))),
+        Err(e) => Err(ExecError::Start(start_error(
+            &cmd.get_program().to_string_lossy(),
+            &e,
+        ))),
     }
 }
 

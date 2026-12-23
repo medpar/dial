@@ -51,7 +51,11 @@ impl Core {
         let store = BTreeMap::from([("claudeAiOauth", cr.oauth.json())]);
         fsutil::write_json(&self.cred_path(p, claude::CREDS_FILE), &store, 0o600)?;
         if let Some(a) = &cr.account {
-            fsutil::write_atomic(&self.cred_path(p, claude::ACCOUNT_FILE), a.get().as_bytes(), 0o600)?;
+            fsutil::write_atomic(
+                &self.cred_path(p, claude::ACCOUNT_FILE),
+                a.get().as_bytes(),
+                0o600,
+            )?;
         }
         Ok(())
     }
@@ -83,7 +87,8 @@ impl Core {
 
     /// The fingerprint of the profile's stored refresh token, or "".
     pub fn profile_token_fp(&self, p: &Profile) -> String {
-        self.refresh_token(p).map_or_else(String::new, |t| token_fp(&t))
+        self.refresh_token(p)
+            .map_or_else(String::new, |t| token_fp(&t))
     }
 
     /// Whether `p` currently has usable credentials on disk.

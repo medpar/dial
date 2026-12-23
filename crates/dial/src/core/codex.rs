@@ -13,7 +13,13 @@ use std::path::Path;
 impl Core {
     /// Stores a Codex auth, creating or updating its profile. Returns the
     /// profile and whether it is new.
-    pub fn import_codex(&self, a: &Auth, label: &str, origin: &str, lineage: &str) -> Result<(Profile, bool)> {
+    pub fn import_codex(
+        &self,
+        a: &Auth,
+        label: &str,
+        origin: &str,
+        lineage: &str,
+    ) -> Result<(Profile, bool)> {
         if !a.has_login() {
             if !a.api_key().is_empty() {
                 bail!("API-key Codex auth is not supported; dial manages ChatGPT logins");
@@ -49,7 +55,10 @@ impl Core {
             return Ok((p, false));
         }
 
-        let label = [label, &id.email, "codex"].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+        let label = [label, &id.email, "codex"]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or_default();
         let now = Some(Time::now());
         let mut p = Profile {
             id: self.vault.unique_id(Provider::Codex, label),
@@ -74,15 +83,22 @@ impl Core {
 
     /// Copies a newer auth.json in `home` back into its profile.
     pub fn sync_back_codex(&self, home: &Path) -> Option<Profile> {
-        let live = Auth::load(&home.join(AUTH_FILE)).ok().filter(Auth::has_login)?;
+        let live = Auth::load(&home.join(AUTH_FILE))
+            .ok()
+            .filter(Auth::has_login)?;
         let id = live.identity();
         if id.user_id.is_empty() || id.account_id.is_empty() {
             return None;
         }
         let Some(mut p) = self.vault.find_by_key(Provider::Codex, &id.key()) else {
-            return self.import_codex(&live, "", "import", "").ok().map(|(p, _)| p);
+            return self
+                .import_codex(&live, "", "import", "")
+                .ok()
+                .map(|(p, _)| p);
         };
-        let Ok(cur) = self.load_codex(&p) else { return Some(p) };
+        let Ok(cur) = self.load_codex(&p) else {
+            return Some(p);
+        };
         let (ct, lt) = (cur.tokens(), live.tokens());
         if ct.refresh_token == lt.refresh_token && ct.access_token == lt.access_token {
             return Some(p);
@@ -125,7 +141,8 @@ impl Core {
         struct Info {
             pid: i32,
         }
-        let info: Info = fsutil::read_json(&home.join("app-server-daemon/daemon.pid")).unwrap_or_default();
+        let info: Info =
+            fsutil::read_json(&home.join("app-server-daemon/daemon.pid")).unwrap_or_default();
         if info.pid <= 0 || !exec::alive(info.pid) {
             return;
         }

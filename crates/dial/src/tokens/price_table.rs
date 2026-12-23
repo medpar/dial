@@ -6,23 +6,65 @@ use super::pricing::{Price, Rates};
 
 /// Rates: input, output, 5-minute cache write, 1-hour cache write, cache read.
 fn claude(id: &str, name: &str, [input, output, cw5, cw1, cr]: [f64; 5]) -> Price {
-    let price = Price::new("anthropic", Rates { input, output, cw5, cw1, cr }).named(id, name);
-    Price { web_per_1k: 10.0, ..price }
+    let price = Price::new(
+        "anthropic",
+        Rates {
+            input,
+            output,
+            cw5,
+            cw1,
+            cr,
+        },
+    )
+    .named(id, name);
+    Price {
+        web_per_1k: 10.0,
+        ..price
+    }
 }
 
 /// Rates: input, cached input, output. Cache writes cost as much as input.
 fn openai(id: &str, name: &str, [input, cr, output]: [f64; 3]) -> Price {
-    Price::new("openai", Rates { input, output, cw5: input, cw1: input, cr }).named(id, name)
+    Price::new(
+        "openai",
+        Rates {
+            input,
+            output,
+            cw5: input,
+            cw1: input,
+            cr,
+        },
+    )
+    .named(id, name)
 }
 
 /// Rates: input, output, cached input.
 fn gemini(id: &str, name: &str, [input, output, cr]: [f64; 3]) -> Price {
-    Price::new("google", Rates { input, output, cw5: input, cw1: input, cr }).named(id, name)
+    Price::new(
+        "google",
+        Rates {
+            input,
+            output,
+            cw5: input,
+            cw1: input,
+            cr,
+        },
+    )
+    .named(id, name)
 }
 
 fn gemini_cached(input: f64, output: f64) -> Price {
     let write = input * 1.25;
-    Price::new("google", Rates { input, output, cw5: write, cw1: write, cr: input * 0.05 })
+    Price::new(
+        "google",
+        Rates {
+            input,
+            output,
+            cw5: write,
+            cw1: write,
+            cr: input * 0.05,
+        },
+    )
 }
 
 impl Price {
@@ -39,7 +81,11 @@ impl Price {
     }
 
     fn named(self, id: &str, name: &str) -> Price {
-        Price { id: id.into(), name: name.into(), ..self }
+        Price {
+            id: id.into(),
+            name: name.into(),
+            ..self
+        }
     }
 
     /// Prompts above `at` tokens cost: input, output, 5-minute cache write,
@@ -57,22 +103,39 @@ impl Price {
     }
 
     fn fast(self, multiplier: f64) -> Price {
-        Price { fast: multiplier, ..self }
+        Price {
+            fast: multiplier,
+            ..self
+        }
     }
 
     fn credits(self, rates: [f64; 3]) -> Price {
-        Price { credits: rates.to_vec(), ..self }
+        Price {
+            credits: rates.to_vec(),
+            ..self
+        }
     }
 
     fn legacy(self) -> Price {
-        Price { legacy: true, ..self }
+        Price {
+            legacy: true,
+            ..self
+        }
     }
 
     /// `next` applies from `day` (UTC) on.
     fn from(self, day: &str, next: Price) -> Price {
-        let next = Price { id: self.id.clone(), name: self.name.clone(), ..next };
+        let next = Price {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            ..next
+        };
         let next_from = day_number(day).expect("a valid day") * 86_400;
-        Price { next: Some(Box::new(next)), next_from, ..self }
+        Price {
+            next: Some(Box::new(next)),
+            next_from,
+            ..self
+        }
     }
 }
 

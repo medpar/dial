@@ -11,7 +11,10 @@ const STEP: i64 = 900;
 
 /// The number of a YYYY-MM-DD day.
 pub fn day_number(s: &str) -> Option<i64> {
-    let digits = |r| s.get(r).filter(|p: &&str| p.bytes().all(|b| b.is_ascii_digit()));
+    let digits = |r| {
+        s.get(r)
+            .filter(|p: &&str| p.bytes().all(|b| b.is_ascii_digit()))
+    };
     let shape = s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-';
     let (y, m, d) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
     let date = NaiveDate::from_ymd_opt(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)?;
@@ -23,7 +26,9 @@ pub fn day_string(n: i64) -> String {
 }
 
 fn wall_clock(secs: i64) -> NaiveDateTime {
-    chrono::DateTime::from_timestamp(secs, 0).unwrap_or_default().naive_utc()
+    chrono::DateTime::from_timestamp(secs, 0)
+        .unwrap_or_default()
+        .naive_utc()
 }
 
 /// The local time zone.
@@ -44,9 +49,20 @@ impl Zone {
             Err(_) => std::fs::read_link("/etc/localtime")
                 .ok()
                 .and_then(|link| Some(link.to_str()?.split_once("zoneinfo/")?.1.to_string()))
-                .unwrap_or_else(|| if Path::new("/etc/localtime").exists() { "Local" } else { "UTC" }.into()),
+                .unwrap_or_else(|| {
+                    if Path::new("/etc/localtime").exists() {
+                        "Local"
+                    } else {
+                        "UTC"
+                    }
+                    .into()
+                }),
         };
-        Zone { utc: name == "UTC", name, last: Cell::new((i64::MIN, 0)) }
+        Zone {
+            utc: name == "UTC",
+            name,
+            last: Cell::new((i64::MIN, 0)),
+        }
     }
 
     /// Seconds east of UTC at `ts`.
@@ -59,7 +75,11 @@ impl Zone {
         if step == last {
             return offset;
         }
-        let offset = i64::from(Local.offset_from_utc_datetime(&wall_clock(ts)).local_minus_utc());
+        let offset = i64::from(
+            Local
+                .offset_from_utc_datetime(&wall_clock(ts))
+                .local_minus_utc(),
+        );
         self.last.set((step, offset));
         offset
     }
@@ -94,7 +114,11 @@ impl Zone {
 
 /// The zone a TZ value stands for.
 fn tz_name(tz: &str) -> &str {
-    let file = if tz.starts_with('/') { tz.into() } else { Path::new("/usr/share/zoneinfo").join(tz) };
+    let file = if tz.starts_with('/') {
+        tz.into()
+    } else {
+        Path::new("/usr/share/zoneinfo").join(tz)
+    };
     if !tz.is_empty() && file.is_file() {
         tz
     } else {
@@ -112,7 +136,14 @@ mod tests {
         assert_eq!(day_number("2026-12-23"), Some(20_810));
         assert_eq!(day_string(20_810), "2026-12-23");
         assert_eq!(day_string(-1), "1969-12-31");
-        for bad in ["2026-02-30", "2026-1-02", "2026/01/02", "2026-01-02T", "+026-01-02", ""] {
+        for bad in [
+            "2026-02-30",
+            "2026-1-02",
+            "2026/01/02",
+            "2026-01-02T",
+            "+026-01-02",
+            "",
+        ] {
             assert_eq!(day_number(bad), None, "{bad}");
         }
     }

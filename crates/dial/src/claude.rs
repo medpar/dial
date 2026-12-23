@@ -50,11 +50,18 @@ pub struct OAuth {
 
 impl OAuth {
     pub fn parse(raw: Option<&Raw>) -> Result<OAuth> {
-        Ok(OAuth { raw: raw.map_or_else(|| Ok(RawMap::new()), |r| gojson::raw_map(r.get().as_bytes()))? })
+        Ok(OAuth {
+            raw: raw.map_or_else(
+                || Ok(RawMap::new()),
+                |r| gojson::raw_map(r.get().as_bytes()),
+            )?,
+        })
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<OAuth> {
-        Ok(OAuth { raw: gojson::raw_map(data)? })
+        Ok(OAuth {
+            raw: gojson::raw_map(data)?,
+        })
     }
 
     fn num(&self, k: &str) -> i64 {
@@ -138,7 +145,9 @@ fn keychain_account() -> String {
             if pw.is_null() || (*pw).pw_name.is_null() {
                 return String::new();
             }
-            std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned()
+            std::ffi::CStr::from_ptr((*pw).pw_name)
+                .to_string_lossy()
+                .into_owned()
         }
     });
     let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
@@ -162,7 +171,10 @@ impl Default for Target {
 impl Target {
     /// A profile-isolated installation rooted at `dir`.
     pub fn dir(dir: impl Into<PathBuf>) -> Target {
-        Target { config_dir: dir.into(), custom: true }
+        Target {
+            config_dir: dir.into(),
+            custom: true,
+        }
     }
 
     pub fn global_config(&self) -> PathBuf {
@@ -179,7 +191,9 @@ impl Target {
             return "Claude Code-credentials".into();
         }
         // Claude Code NFC-normalises the path first; dial paths are ASCII.
-        let sum = hex(&Sha256::digest(self.config_dir.to_string_lossy().as_bytes()));
+        let sum = hex(&Sha256::digest(
+            self.config_dir.to_string_lossy().as_bytes(),
+        ));
         format!("Claude Code-credentials-{}", &sum[..8])
     }
 
@@ -202,7 +216,11 @@ impl Target {
     fn write_store(&self, store: &RawMap) -> Result<()> {
         let data = gojson::to_compact(store)?;
         if use_keychain() {
-            keychain::set(&self.keychain_service(), &keychain_account(), data.as_bytes())
+            keychain::set(
+                &self.keychain_service(),
+                &keychain_account(),
+                data.as_bytes(),
+            )
         } else {
             fsutil::write_atomic(&self.credentials_file(), data.as_bytes(), 0o600)
         }
@@ -257,7 +275,9 @@ pub struct Account {
 
 impl Account {
     pub fn parse(raw: Option<&Raw>) -> Account {
-        let m = raw.and_then(|r| gojson::raw_map(r.get().as_bytes()).ok()).unwrap_or_default();
+        let m = raw
+            .and_then(|r| gojson::raw_map(r.get().as_bytes()).ok())
+            .unwrap_or_default();
         let s = |k| gojson::str_field(&m, k);
         Account {
             account_uuid: s("accountUuid"),
@@ -318,7 +338,10 @@ pub fn refresh(ctx: &Ctx, o: &mut OAuth) -> Result<()> {
     }
     o.set("expiresAt", &(now + resp.expires_in * 1000));
     if resp.refresh_token_expires_in > 0 {
-        o.set("refreshTokenExpiresAt", &(now + resp.refresh_token_expires_in * 1000));
+        o.set(
+            "refreshTokenExpiresAt",
+            &(now + resp.refresh_token_expires_in * 1000),
+        );
     }
     if !resp.scope.is_empty() {
         o.set("scopes", &resp.scope.split_whitespace().collect::<Vec<_>>());
@@ -329,8 +352,11 @@ pub fn refresh(ctx: &Ctx, o: &mut OAuth) -> Result<()> {
 
 fn authed<T: serde::de::DeserializeOwned>(ctx: &Ctx, url: &str, o: &OAuth) -> Result<T> {
     let bearer = format!("Bearer {}", o.access_token());
-    let headers =
-        [("Authorization", bearer.as_str()), ("anthropic-beta", BETA_HEADER), ("User-Agent", USER_AGENT)];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("anthropic-beta", BETA_HEADER),
+        ("User-Agent", USER_AGENT),
+    ];
     httpx::get(ctx, url, &headers)
 }
 
@@ -460,7 +486,11 @@ fn parse_limits(data: Option<&serde_json::Value>) -> Vec<Window> {
                         .and_then(|m| m.display_name)
                         .or(scope.surface)
                         .unwrap_or_else(|| "scoped".into());
-                    (format!("7d-{}", name.to_lowercase()), format!("Weekly · {name}"), 7 * 86400)
+                    (
+                        format!("7d-{}", name.to_lowercase()),
+                        format!("Weekly · {name}"),
+                        7 * 86400,
+                    )
                 }
                 kind => (kind.to_string(), kind.replace('_', " "), 0),
             };
@@ -502,7 +532,11 @@ fn parse_legacy_windows(raw: &Object) -> Vec<Window> {
                 key: key.to_string(),
                 label: label.to_string(),
                 used_percent: w.utilization?,
-                window_seconds: if *field == "five_hour" { 5 * 3600 } else { 7 * 86400 },
+                window_seconds: if *field == "five_hour" {
+                    5 * 3600
+                } else {
+                    7 * 86400
+                },
                 resets_at: parse_time(w.resets_at.as_deref()),
                 ..Window::default()
             })
@@ -533,21 +567,36 @@ fn parse_spend(raw: &Object) -> Vec<Extra> {
         used_credits: Option<f64>,
         currency: Option<String>,
     }
-    if let Some(Spend { enabled: true, used: Some(used), limit }) = decode(raw.get("spend")) {
+    if let Some(Spend {
+        enabled: true,
+        used: Some(used),
+        limit,
+    }) = decode(raw.get("spend"))
+    {
         let div = 10f64.powi(used.exponent.max(0));
         let spent = used.amount_minor / div;
         let value = match limit {
             Some(l) => format!("{spent:.2} / {:.2} {}", l.amount_minor / div, used.currency),
             None => format!("{spent:.2} {}", used.currency),
         };
-        return vec![Extra { label: "Usage credits".into(), value }];
+        return vec![Extra {
+            label: "Usage credits".into(),
+            value,
+        }];
     }
-    if let Some(ExtraUsage { is_enabled: true, monthly_limit: Some(limit), used_credits: Some(used), currency }) =
-        decode(raw.get("extra_usage"))
+    if let Some(ExtraUsage {
+        is_enabled: true,
+        monthly_limit: Some(limit),
+        used_credits: Some(used),
+        currency,
+    }) = decode(raw.get("extra_usage"))
     {
         let cur = currency.unwrap_or_else(|| "USD".into());
         let value = format!("{:.2} / {:.2} {cur}", used / 100.0, limit / 100.0);
-        return vec![Extra { label: "Extra usage".into(), value }];
+        return vec![Extra {
+            label: "Extra usage".into(),
+            value,
+        }];
     }
     Vec::new()
 }
@@ -558,10 +607,16 @@ mod tests {
 
     #[test]
     fn keychain_services() {
-        let default = Target { config_dir: "/x/.claude".into(), custom: false };
+        let default = Target {
+            config_dir: "/x/.claude".into(),
+            custom: false,
+        };
         assert_eq!(default.keychain_service(), "Claude Code-credentials");
         let dir = "/Users/me/.dial/run/claude/work";
-        let want = format!("Claude Code-credentials-{}", &hex(&Sha256::digest(dir.as_bytes()))[..8]);
+        let want = format!(
+            "Claude Code-credentials-{}",
+            &hex(&Sha256::digest(dir.as_bytes()))[..8]
+        );
         assert_eq!(Target::dir(dir).keychain_service(), want);
     }
 
@@ -574,7 +629,10 @@ mod tests {
         ]);
         let w = parse_limits(Some(&data));
         assert_eq!(w.len(), 3);
-        assert_eq!((w[0].label.as_str(), w[0].used_percent), ("5h session", 57.0));
+        assert_eq!(
+            (w[0].label.as_str(), w[0].used_percent),
+            ("5h session", 57.0)
+        );
         assert!(w[0].resets_at.is_some());
         assert_eq!(w[1].label, "Weekly");
         assert_eq!(w[2].label, "Weekly · Fable");
@@ -588,21 +646,34 @@ mod tests {
             "seven_day": {"utilization":3},
         });
         let w = parse_legacy_windows(raw.as_object().unwrap());
-        assert_eq!(w.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(), ["5h", "7d"]);
+        assert_eq!(
+            w.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(),
+            ["5h", "7d"]
+        );
         assert!(w[1].resets_at.is_none());
     }
 
     #[test]
     fn spend() {
         let raw = json!({"spend":{"enabled":true,"used":{"amount_minor":1234,"currency":"USD","exponent":2},"limit":{"amount_minor":5000}}});
-        assert_eq!(parse_spend(raw.as_object().unwrap())[0].value, "12.34 / 50.00 USD");
-        let raw = json!({"extra_usage":{"is_enabled":true,"monthly_limit":2000,"used_credits":150}});
-        assert_eq!(parse_spend(raw.as_object().unwrap())[0].value, "1.50 / 20.00 USD");
+        assert_eq!(
+            parse_spend(raw.as_object().unwrap())[0].value,
+            "12.34 / 50.00 USD"
+        );
+        let raw =
+            json!({"extra_usage":{"is_enabled":true,"monthly_limit":2000,"used_credits":150}});
+        assert_eq!(
+            parse_spend(raw.as_object().unwrap())[0].value,
+            "1.50 / 20.00 USD"
+        );
     }
 
     #[test]
     fn unknown_fields_survive() {
-        let o = OAuth::from_bytes(br#"{"accessToken":"a","refreshToken":"r","expiresAt":1,"futureField":{"x":1}}"#).unwrap();
+        let o = OAuth::from_bytes(
+            br#"{"accessToken":"a","refreshToken":"r","expiresAt":1,"futureField":{"x":1}}"#,
+        )
+        .unwrap();
         assert!(o.json().get().contains(r#""futureField":{"x":1}"#));
         assert!(o.has_login() && o.access_expired());
     }

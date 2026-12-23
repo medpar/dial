@@ -124,16 +124,26 @@ impl Client {
         let (base, auth) = match api {
             Api::Anthropic => (
                 "https://api.anthropic.com/v1/organizations",
-                vec![("x-api-key", key.to_string()), ("anthropic-version", "2023-06-01".into())],
+                vec![
+                    ("x-api-key", key.to_string()),
+                    ("anthropic-version", "2023-06-01".into()),
+                ],
             ),
-            Api::OpenAi => ("https://api.openai.com/v1/organization", vec![("Authorization", format!("Bearer {key}"))]),
+            Api::OpenAi => (
+                "https://api.openai.com/v1/organization",
+                vec![("Authorization", format!("Bearer {key}"))],
+            ),
         };
-        let headers = auth.into_iter().chain([("User-Agent", "dial".to_string())]).collect();
+        let headers = auth
+            .into_iter()
+            .chain([("User-Agent", "dial".to_string())])
+            .collect();
         Client { api, base, headers }
     }
 
     fn get<T: DeserializeOwned>(&self, ctx: &Ctx, path: &str) -> Result<T> {
-        let headers: Vec<(&str, &str)> = self.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let headers: Vec<(&str, &str)> =
+            self.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         httpx::get(ctx, &format!("{}/{path}", self.base), &headers)
     }
 
@@ -142,7 +152,8 @@ impl Client {
             Api::Anthropic => self.get::<Organization>(ctx, "me").map(drop),
             Api::OpenAi => {
                 let since = Time::now().unix() - DAY;
-                self.get::<IgnoredAny>(ctx, &format!("costs?limit=1&start_time={since}")).map(drop)
+                self.get::<IgnoredAny>(ctx, &format!("costs?limit=1&start_time={since}"))
+                    .map(drop)
             }
         };
         res.map_err(|e| match self.api {
@@ -193,50 +204,102 @@ impl Client {
         let before = history.usage.len() + history.costs.len();
         match self.api {
             Api::Anthropic => {
-                self.pages(ctx, "usage_report/messages", "model", true, days.clone(), |b: Bucket<AnthropicUsage>| {
-                    let day = day_of(&b.starting_at);
-                    history.usage.extend(b.results.into_iter().map(|r| DayUsage {
-                        day: day.clone(),
-                        model: r.model,
-                        input: r.uncached_input_tokens,
-                        cw5: r.cache_creation.ephemeral_5m_input_tokens,
-                        cw1: r.cache_creation.ephemeral_1h_input_tokens,
-                        cache_read: r.cache_read_input_tokens,
-                        output: r.output_tokens,
-                        requests: 0,
-                        web: r.server_tool_use.web_search_requests,
-                    }).filter(|u| u.tokens() > 0));
-                })?;
-                self.pages(ctx, "cost_report", "description", false, days, |b: Bucket<AnthropicCost>| {
-                    let day = day_of(&b.starting_at);
-                    history.costs.extend(b.results.into_iter().map(|r| DayCost {
-                        day: day.clone(),
-                        usd: r.amount.parse().unwrap_or(0.0) / 100.0,
-                        item: if r.description.is_empty() { r.model } else { r.description },
-                    }).filter(|c| c.usd != 0.0));
-                })?;
+                self.pages(
+                    ctx,
+                    "usage_report/messages",
+                    "model",
+                    true,
+                    days.clone(),
+                    |b: Bucket<AnthropicUsage>| {
+                        let day = day_of(&b.starting_at);
+                        history.usage.extend(
+                            b.results
+                                .into_iter()
+                                .map(|r| DayUsage {
+                                    day: day.clone(),
+                                    model: r.model,
+                                    input: r.uncached_input_tokens,
+                                    cw5: r.cache_creation.ephemeral_5m_input_tokens,
+                                    cw1: r.cache_creation.ephemeral_1h_input_tokens,
+                                    cache_read: r.cache_read_input_tokens,
+                                    output: r.output_tokens,
+                                    requests: 0,
+                                    web: r.server_tool_use.web_search_requests,
+                                })
+                                .filter(|u| u.tokens() > 0),
+                        );
+                    },
+                )?;
+                self.pages(
+                    ctx,
+                    "cost_report",
+                    "description",
+                    false,
+                    days,
+                    |b: Bucket<AnthropicCost>| {
+                        let day = day_of(&b.starting_at);
+                        history.costs.extend(
+                            b.results
+                                .into_iter()
+                                .map(|r| DayCost {
+                                    day: day.clone(),
+                                    usd: r.amount.parse().unwrap_or(0.0) / 100.0,
+                                    item: if r.description.is_empty() {
+                                        r.model
+                                    } else {
+                                        r.description
+                                    },
+                                })
+                                .filter(|c| c.usd != 0.0),
+                        );
+                    },
+                )?;
             }
             Api::OpenAi => {
-                self.pages(ctx, "usage/completions", "model", true, days.clone(), |b: Bucket<OpenAiUsage>| {
-                    let day = day_string(b.start_time.div_euclid(DAY));
-                    history.usage.extend(b.results.into_iter().map(|r| DayUsage {
-                        day: day.clone(),
-                        model: r.model,
-                        input: (r.input_tokens - r.input_cached_tokens).max(0),
-                        cache_read: r.input_cached_tokens,
-                        output: r.output_tokens,
-                        requests: r.num_model_requests,
-                        ..DayUsage::default()
-                    }).filter(|u| u.tokens() > 0));
-                })?;
-                self.pages(ctx, "costs", "line_item", true, days, |b: Bucket<OpenAiCost>| {
-                    let day = day_string(b.start_time.div_euclid(DAY));
-                    history.costs.extend(b.results.into_iter().map(|r| DayCost {
-                        day: day.clone(),
-                        usd: r.amount.value,
-                        item: r.line_item,
-                    }).filter(|c| c.usd != 0.0));
-                })?;
+                self.pages(
+                    ctx,
+                    "usage/completions",
+                    "model",
+                    true,
+                    days.clone(),
+                    |b: Bucket<OpenAiUsage>| {
+                        let day = day_string(b.start_time.div_euclid(DAY));
+                        history.usage.extend(
+                            b.results
+                                .into_iter()
+                                .map(|r| DayUsage {
+                                    day: day.clone(),
+                                    model: r.model,
+                                    input: (r.input_tokens - r.input_cached_tokens).max(0),
+                                    cache_read: r.input_cached_tokens,
+                                    output: r.output_tokens,
+                                    requests: r.num_model_requests,
+                                    ..DayUsage::default()
+                                })
+                                .filter(|u| u.tokens() > 0),
+                        );
+                    },
+                )?;
+                self.pages(
+                    ctx,
+                    "costs",
+                    "line_item",
+                    true,
+                    days,
+                    |b: Bucket<OpenAiCost>| {
+                        let day = day_string(b.start_time.div_euclid(DAY));
+                        history.costs.extend(
+                            b.results
+                                .into_iter()
+                                .map(|r| DayCost {
+                                    day: day.clone(),
+                                    usd: r.amount.value,
+                                    item: r.line_item,
+                                })
+                                .filter(|c| c.usd != 0.0),
+                        );
+                    },
+                )?;
             }
         }
         Ok(history.usage.len() + history.costs.len() > before)

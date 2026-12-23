@@ -5,7 +5,9 @@ use std::path::{Component, Path, PathBuf};
 
 /// An environment variable, with empty treated as unset.
 pub fn env(name: &str) -> Option<String> {
-    std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()).filter(|v| !v.is_empty())
+    std::env::var_os(name)
+        .map(|v| v.to_string_lossy().into_owned())
+        .filter(|v| !v.is_empty())
 }
 
 fn dir_from_env(name: &str, default: impl FnOnce() -> PathBuf) -> PathBuf {
@@ -20,7 +22,11 @@ pub fn home() -> PathBuf {
             if pw.is_null() || (*pw).pw_dir.is_null() {
                 return PathBuf::new();
             }
-            PathBuf::from(std::ffi::CStr::from_ptr((*pw).pw_dir).to_string_lossy().into_owned())
+            PathBuf::from(
+                std::ffi::CStr::from_ptr((*pw).pw_dir)
+                    .to_string_lossy()
+                    .into_owned(),
+            )
         }
     })
 }
@@ -163,7 +169,12 @@ mod tests {
 
     #[test]
     fn cleaning() {
-        for (i, o) in [("/a//b/./c/../d/", "/a/b/d"), ("", "."), ("../x", "../x"), ("/..", "/")] {
+        for (i, o) in [
+            ("/a//b/./c/../d/", "/a/b/d"),
+            ("", "."),
+            ("../x", "../x"),
+            ("/..", "/"),
+        ] {
             assert_eq!(clean(Path::new(i)), PathBuf::from(o), "{i}");
         }
         assert_eq!(base("/usr/bin/claude"), "claude");

@@ -52,12 +52,19 @@ gob_struct!(Payload {
 
 /// Answers a pull, on the host.
 pub fn serve(ctx: &Ctx, req: &Request) -> Result<Vec<u8>> {
-    let opts = Options { workers: 4, ..Options::default() };
+    let opts = Options {
+        workers: 4,
+        ..Options::default()
+    };
     let (idx, _) = refresh(ctx, opts, Duration::from_secs(3 * MINUTE as u64));
     let since = if req.id == idx.id { req.since } else { 0 };
     let answer = Payload {
         paths: idx.files.keys().cloned().collect(),
-        files: idx.files.into_values().filter(|f| f.generation > since).collect(),
+        files: idx
+            .files
+            .into_values()
+            .filter(|f| f.generation > since)
+            .collect(),
         id: idx.id,
         generation: idx.generation,
         meta: idx.meta,
@@ -97,9 +104,19 @@ impl RemoteCache {
     /// The cached index of a remote, empty when it was never pulled.
     pub fn load(name: &str) -> RemoteCache {
         let saved = fsutil::read(&path(name)).and_then(|data| gob::decode::<RemoteCache>(&data));
-        let mut cache = saved.unwrap_or_else(|_| RemoteCache { name: name.into(), ..RemoteCache::default() });
-        if cache.index.as_ref().is_none_or(|idx| idx.version != INDEX_VERSION) {
-            cache.index = Some(Index { id: String::new(), ..Index::new() });
+        let mut cache = saved.unwrap_or_else(|_| RemoteCache {
+            name: name.into(),
+            ..RemoteCache::default()
+        });
+        if cache
+            .index
+            .as_ref()
+            .is_none_or(|idx| idx.version != INDEX_VERSION)
+        {
+            cache.index = Some(Index {
+                id: String::new(),
+                ..Index::new()
+            });
             cache.generation = 0;
         }
         cache
@@ -107,7 +124,11 @@ impl RemoteCache {
 
     /// The caches of every configured remote.
     pub fn load_all() -> Vec<RemoteCache> {
-        Config::load().remotes.iter().map(|r| RemoteCache::load(&r.name)).collect()
+        Config::load()
+            .remotes
+            .iter()
+            .map(|r| RemoteCache::load(&r.name))
+            .collect()
     }
 
     pub fn index(&self) -> &Index {
@@ -120,10 +141,14 @@ impl RemoteCache {
 
     fn apply(&mut self, answer: Payload) {
         let known = self.index.take().filter(|idx| idx.id == answer.id);
-        let mut idx = known.unwrap_or_else(|| Index { id: answer.id, ..Index::new() });
+        let mut idx = known.unwrap_or_else(|| Index {
+            id: answer.id,
+            ..Index::new()
+        });
         self.ok = true;
         self.message = format!("{} files updated", answer.files.len());
-        idx.files.extend(answer.files.into_iter().map(|f| (f.path.clone(), f)));
+        idx.files
+            .extend(answer.files.into_iter().map(|f| (f.path.clone(), f)));
         let keep: HashSet<String> = answer.paths.into_iter().collect();
         idx.files.retain(|path, _| keep.contains(path));
         idx.meta = answer.meta;
@@ -141,7 +166,10 @@ impl RemoteCache {
 pub fn pull(ctx: &Ctx, r: &Remote, timeout: Duration) -> Result<()> {
     let mut cache = RemoteCache::load(&r.name);
     cache.ssh.clone_from(&r.ssh);
-    let req = Request { id: cache.index().id.clone(), since: cache.generation };
+    let req = Request {
+        id: cache.index().id.clone(),
+        since: cache.generation,
+    };
     let answer = ask(ctx, r, &req, timeout);
     cache.synced = Time::now();
     match answer {
@@ -160,10 +188,19 @@ pub fn pull(ctx: &Ctx, r: &Remote, timeout: Duration) -> Result<()> {
 
 fn ask(ctx: &Ctx, r: &Remote, req: &Request, timeout: Duration) -> Result<Payload> {
     let name = &r.name;
-    let too_old =
-        || anyhow!("dial on {name} is too old for token sync; update it with `dial remote install {name}`");
+    let too_old = || {
+        anyhow!(
+            "dial on {name} is too old for token sync; update it with `dial remote install {name}`"
+        )
+    };
     let stdin = gojson::to_compact(req)?;
-    let out = match remote::run(ctx, r, &["remote-agent", "tokens"], Some(stdin.as_bytes()), timeout) {
+    let out = match remote::run(
+        ctx,
+        r,
+        &["remote-agent", "tokens"],
+        Some(stdin.as_bytes()),
+        timeout,
+    ) {
         Ok(out) => out,
         // What a dial without this command exits with.
         Err(e) if e.err.to_string().contains("exit status 2") => return Err(too_old()),
@@ -190,7 +227,11 @@ mod tests {
     use std::sync::Arc;
 
     fn file(path: &str, size: i64) -> FileEntry {
-        FileEntry { path: path.into(), size, ..FileEntry::default() }
+        FileEntry {
+            path: path.into(),
+            size,
+            ..FileEntry::default()
+        }
     }
 
     fn answer(id: &str, files: Vec<FileEntry>, paths: &[&str]) -> Payload {
@@ -206,10 +247,29 @@ mod tests {
     #[test]
     fn answers_update_the_copy() {
         let mut cache = RemoteCache::default();
-        cache.apply(answer("one", vec![file("/a", 1), file("/b", 1)], &["/a", "/b"]));
+        cache.apply(answer(
+            "one",
+            vec![file("/a", 1), file("/b", 1)],
+            &["/a", "/b"],
+        ));
         cache.apply(answer("one", vec![file("/b", 2)], &["/b"]));
-        assert_eq!(cache.index().files.values().map(|f| (f.path.as_str(), f.size)).collect::<Vec<_>>(), [("/b", 2)]);
-        assert_eq!((cache.message.as_str(), cache.generation, cache.index().generation), ("1 files updated", 7, 7));
+        assert_eq!(
+            cache
+                .index()
+                .files
+                .values()
+                .map(|f| (f.path.as_str(), f.size))
+                .collect::<Vec<_>>(),
+            [("/b", 2)]
+        );
+        assert_eq!(
+            (
+                cache.message.as_str(),
+                cache.generation,
+                cache.index().generation
+            ),
+            ("1 files updated", 7, 7)
+        );
         // The host rebuilt its index: nothing known before counts.
         cache.apply(answer("two", vec![file("/c", 1)], &["/b", "/c"]));
         assert_eq!(cache.index().files.keys().collect::<Vec<_>>(), ["/c"]);
@@ -251,7 +311,12 @@ mod tests {
                     n: 1,
                     ..Rec::default()
                 },
-                Rec { ts: -5, model, rs: 1, ..Rec::default() },
+                Rec {
+                    ts: -5,
+                    model,
+                    rs: 1,
+                    ..Rec::default()
+                },
             ],
             ..FileEntry::default()
         };
@@ -300,12 +365,19 @@ mod tests {
                 meta_version: 2,
                 updated: at,
             }),
-            timeline: vec![TimelineEntry { at, target: "claude".into(), key: "claude:a/o".into() }],
+            timeline: vec![TimelineEntry {
+                at,
+                target: "claude".into(),
+                key: "claude:a/o".into(),
+            }],
             host: "box.lan".into(),
         };
         let cache: RemoteCache = gob::decode(saved).unwrap();
         assert_eq!(cache, want);
         assert_eq!(cache.timeline[0].at.offset_secs(), 3600);
-        assert_eq!(gob::decode::<RemoteCache>(&gob::encode(&want)).unwrap(), want);
+        assert_eq!(
+            gob::decode::<RemoteCache>(&gob::encode(&want)).unwrap(),
+            want
+        );
     }
 }

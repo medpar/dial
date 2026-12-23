@@ -112,17 +112,31 @@ struct Window {
 impl ClaudeView {
     fn load() -> ClaudeView {
         let under = |dir: &Path, root: &Path| dir.starts_with(paths::clean(root));
-        let windows = CLAUDE.running_instances(&procs::list()).into_iter().filter_map(|instance| {
-            let dir = paths::clean(&instance.dir);
-            // With a relocated data dir (tests, demos) only dial's own dirs
-            // count, so real windows are never quit or relaunched.
-            if CLAUDE.overridden() && !under(&dir, &CLAUDE.data_dir()) && !under(&dir, &claude_slice::homes()) {
-                return None;
-            }
-            let a = claude_slice::account_in(&instance.dir);
-            let account = if a.logged_in { a.account_uuid } else { String::new() };
-            Some(Window { instance, dir, account })
-        });
+        let windows = CLAUDE
+            .running_instances(&procs::list())
+            .into_iter()
+            .filter_map(|instance| {
+                let dir = paths::clean(&instance.dir);
+                // With a relocated data dir (tests, demos) only dial's own dirs
+                // count, so real windows are never quit or relaunched.
+                if CLAUDE.overridden()
+                    && !under(&dir, &CLAUDE.data_dir())
+                    && !under(&dir, &claude_slice::homes())
+                {
+                    return None;
+                }
+                let a = claude_slice::account_in(&instance.dir);
+                let account = if a.logged_in {
+                    a.account_uuid
+                } else {
+                    String::new()
+                };
+                Some(Window {
+                    instance,
+                    dir,
+                    account,
+                })
+            });
         ClaudeView(windows.collect())
     }
 
@@ -141,7 +155,10 @@ impl ClaudeView {
 
     /// The window currently signed in as `account`.
     fn running_with(&self, account: &str) -> Option<&Instance> {
-        self.0.iter().find(|w| w.account == account).map(|w| &w.instance)
+        self.0
+            .iter()
+            .find(|w| w.account == account)
+            .map(|w| &w.instance)
     }
 }
 
@@ -158,8 +175,9 @@ fn has_saved_login(account: &str) -> bool {
 /// Dock binds its pinned Claude icon to the first instance it sees.
 fn launch_in_order(app: &App, dirs: &[PathBuf]) {
     let main = paths::clean(&app.data_dir());
-    let (first, rest): (Vec<_>, Vec<_>) =
-        dirs.iter().partition(|d| paths::clean(d) == main && !app.overridden());
+    let (first, rest): (Vec<_>, Vec<_>) = dirs
+        .iter()
+        .partition(|d| paths::clean(d) == main && !app.overridden());
     for d in first {
         if app.launch(d, &[]).is_ok() {
             app.wait_running(d, Duration::from_secs(20));
@@ -212,25 +230,40 @@ fn antigravity_busy() -> bool {
 
 impl Core {
     pub(super) fn claude_profile_for(&self, account_uuid: &str) -> Option<Profile> {
-        self.vault.list_or_empty(Provider::Claude).into_iter().find(|p| p.account_id == account_uuid)
+        self.vault
+            .list_or_empty(Provider::Claude)
+            .into_iter()
+            .find(|p| p.account_id == account_uuid)
     }
 
     /// The account key of a Claude Desktop account uuid.
     pub(super) fn desktop_account_key(&self, account_uuid: &str) -> String {
-        self.claude_profile_for(account_uuid).map_or_else(|| format!("claude:{account_uuid}/"), |p| p.key())
+        self.claude_profile_for(account_uuid)
+            .map_or_else(|| format!("claude:{account_uuid}/"), |p| p.key())
     }
 
     fn desktop_account(&self, account_uuid: &str) -> DesktopAccount {
         let (profile_id, label) = match self.claude_profile_for(account_uuid) {
             Some(p) => (p.id.clone(), p.display().to_string()),
-            None => (String::new(), format!("account {}", account_uuid.get(..8).unwrap_or(account_uuid))),
+            None => (
+                String::new(),
+                format!("account {}", account_uuid.get(..8).unwrap_or(account_uuid)),
+            ),
         };
-        DesktopAccount { account_uuid: account_uuid.into(), profile_id, label, ..DesktopAccount::default() }
+        DesktopAccount {
+            account_uuid: account_uuid.into(),
+            profile_id,
+            label,
+            ..DesktopAccount::default()
+        }
     }
 
     /// The main window's login, every extra window and every saved login.
     pub fn claude_desktop_status(&self) -> DesktopStatus {
-        let mut st = DesktopStatus { installed: CLAUDE.installed(), ..DesktopStatus::default() };
+        let mut st = DesktopStatus {
+            installed: CLAUDE.installed(),
+            ..DesktopStatus::default()
+        };
         if !st.installed {
             return st;
         }
@@ -240,10 +273,13 @@ impl Core {
             if uuid.is_empty() {
                 return;
             }
-            let i = accounts.iter().position(|a| a.account_uuid == uuid).unwrap_or_else(|| {
-                accounts.push(self.desktop_account(uuid));
-                accounts.len() - 1
-            });
+            let i = accounts
+                .iter()
+                .position(|a| a.account_uuid == uuid)
+                .unwrap_or_else(|| {
+                    accounts.push(self.desktop_account(uuid));
+                    accounts.len() - 1
+                });
             f(&mut accounts[i]);
         };
         for w in &v.0 {
@@ -291,7 +327,10 @@ impl Core {
         if main_account().as_deref() == Some(target) {
             return Ok(());
         }
-        if ClaudeView::reconciled().running_with(target).is_some_and(|i| !i.default) {
+        if ClaudeView::reconciled()
+            .running_with(target)
+            .is_some_and(|i| !i.default)
+        {
             bail!("{label} is open in its own Claude window; close that window first");
         }
         if !has_saved_login(target) {
@@ -345,7 +384,11 @@ impl Core {
         if !CLAUDE.installed() {
             bail!(NOT_INSTALLED);
         }
-        let before: Vec<PathBuf> = ClaudeView::reconciled().0.into_iter().map(|w| w.instance.dir).collect();
+        let before: Vec<PathBuf> = ClaudeView::reconciled()
+            .0
+            .into_iter()
+            .map(|w| w.instance.dir)
+            .collect();
         if !before.is_empty() {
             (opt.progress)(&format!(
                 "Closing {} Claude window(s) so the sign-in reaches the right one…",
@@ -362,7 +405,11 @@ impl Core {
             if !opt.no_window && !was_open {
                 reopen.push(dir.clone());
                 launch_in_order(&CLAUDE, &reopen);
-                return Ok(DesktopAccount { window: true, saved: false, ..res.clone() });
+                return Ok(DesktopAccount {
+                    window: true,
+                    saved: false,
+                    ..res.clone()
+                });
             }
         }
         launch_in_order(&CLAUDE, &reopen);
@@ -370,7 +417,11 @@ impl Core {
     }
 
     /// Runs one sign-in and saves its login, returning the account and its home.
-    fn signin_in_fresh_window(&self, ctx: &Ctx, opt: &SigninOptions) -> Result<(DesktopAccount, PathBuf)> {
+    fn signin_in_fresh_window(
+        &self,
+        ctx: &Ctx,
+        opt: &SigninOptions,
+    ) -> Result<(DesktopAccount, PathBuf)> {
         let dir = claude_slice::new_signin_dir()?;
         let account = self.collect_signin(ctx, opt, &dir).inspect_err(|_| {
             let _ = fsutil::remove_all(&dir);
@@ -378,7 +429,10 @@ impl Core {
         let _lock = self.lock()?;
         let adopted = claude_slice::adopt_signin(&dir)?;
         debug_assert_eq!(adopted.account_uuid, account);
-        let res = DesktopAccount { saved: true, ..self.desktop_account(&adopted.account_uuid) };
+        let res = DesktopAccount {
+            saved: true,
+            ..self.desktop_account(&adopted.account_uuid)
+        };
         Ok((res, adopted.dir))
     }
 
@@ -422,7 +476,10 @@ impl Core {
             return CLAUDE.launch(&CLAUDE.data_dir(), &[]);
         }
         if !has_saved_login(&p.account_id) {
-            bail!("no saved Claude Desktop login for {} yet; add it from Dial first", p.display());
+            bail!(
+                "no saved Claude Desktop login for {} yet; add it from Dial first",
+                p.display()
+            );
         }
         CLAUDE.launch(&claude_slice::home(&p.account_id), &[])
     }
@@ -517,7 +574,10 @@ impl Core {
     /// account in its CODEX_HOME's auth.json, so one signed into another account
     /// from inside is reported correctly.
     pub fn codex_desktop_status(&self) -> DesktopStatus {
-        let mut st = DesktopStatus { installed: CODEX.installed(), ..DesktopStatus::default() };
+        let mut st = DesktopStatus {
+            installed: CODEX.installed(),
+            ..DesktopStatus::default()
+        };
         if !st.installed {
             return st;
         }
@@ -562,7 +622,8 @@ impl Core {
     }
 
     pub(super) fn codex_home_busy(&self, p: &Profile) -> bool {
-        (CODEX.installed() && CODEX.running(&codex_home::data(&p.id))) || pid_alive(&codex_home::home(&p.id))
+        (CODEX.installed() && CODEX.running(&codex_home::data(&p.id)))
+            || pid_alive(&codex_home::home(&p.id))
     }
 
     /// Syncs and seeds `p`'s private CODEX_HOME.
@@ -585,7 +646,10 @@ impl Core {
             bail!("Codex desktop app is not installed");
         }
         if self.active_id(Provider::Codex) == p.id {
-            bail!("{} is the main Codex account; switch the main app to another account first", p.display());
+            bail!(
+                "{} is the main Codex account; switch the main app to another account first",
+                p.display()
+            );
         }
         let data = codex_home::data(&p.id);
         if CODEX.running(&data) {
@@ -596,7 +660,10 @@ impl Core {
         let text = |p: &Path| p.to_string_lossy().into_owned();
         CODEX.launch(
             &data,
-            &[("CODEX_HOME", text(&home)), ("CODEX_ELECTRON_USER_DATA_PATH", text(&data))],
+            &[
+                ("CODEX_HOME", text(&home)),
+                ("CODEX_ELECTRON_USER_DATA_PATH", text(&data)),
+            ],
         )
     }
 
@@ -618,12 +685,19 @@ impl Core {
     /// re-checks the active credential afterwards so an exiting process cannot
     /// bring the previous account back.
     pub fn reload_antigravity(&self, include_cli: bool) -> ReloadResult {
-        let mut res = ReloadResult { ok: true, ..ReloadResult::default() };
+        let mut res = ReloadResult {
+            ok: true,
+            ..ReloadResult::default()
+        };
         let t = antigravity::Target::default();
         let expected = t.read().ok().filter(|c| c.has_login());
         for ap in procs::agy_procs(&procs::list()) {
             if (ap.acp || include_cli) && exec::kill(ap.pid, libc::SIGTERM) {
-                *if ap.acp { &mut res.stopped_acp } else { &mut res.stopped_cli } += 1;
+                *if ap.acp {
+                    &mut res.stopped_acp
+                } else {
+                    &mut res.stopped_cli
+                } += 1;
             }
         }
         let keep_credential = |pause: u64| {

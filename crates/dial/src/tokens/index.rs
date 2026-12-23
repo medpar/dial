@@ -76,7 +76,9 @@ fn save(idx: &Index) -> Result<()> {
 /// the pass was cancelled or couldn't be saved; when another process is at it,
 /// this is the index as last saved.
 pub fn refresh(ctx: &Ctx, mut opts: Options, wait: Duration) -> (Index, Result<()>) {
-    let Ok(_lock) = Lock::acquire(&dir().join(".lock"), wait) else { return (load(), Ok(())) };
+    let Ok(_lock) = Lock::acquire(&dir().join(".lock"), wait) else {
+        return (load(), Ok(()));
+    };
     let mut idx = load();
     let (mut changed, mut res) = idx.refresh(ctx, &mut opts);
     if changed && opts.lazy && fsutil::age_secs(&path()).is_some_and(|age| age < LAZY_SAVE_SECS) {
@@ -120,27 +122,44 @@ impl Index {
                 f(p);
             }
         };
-        report(Progress { phase: "discover", done: 0, total: files.len(), bytes: 0, total_bytes: 0 });
+        report(Progress {
+            phase: "discover",
+            done: 0,
+            total: files.len(),
+            bytes: 0,
+            total_bytes: 0,
+        });
 
         let mut changed = self.mark_deleted(&files, &live);
         let generation = self.generation + 1;
         let mut jobs: Vec<Job> = files
             .into_iter()
-            .map(|file| Job { old: self.files.get(file.path.to_string_lossy().as_ref()), file })
+            .map(|file| Job {
+                old: self.files.get(file.path.to_string_lossy().as_ref()),
+                file,
+            })
             .filter(|j| !j.up_to_date())
             .collect();
         if !jobs.is_empty() {
             // Big files first so the pool stays busy to the end.
             jobs.sort_by_key(|j| std::cmp::Reverse(j.file.size));
             let workers = match opts.workers {
-                0 => std::thread::available_parallelism().map_or(1, |n| n.get()).min(10),
+                0 => std::thread::available_parallelism()
+                    .map_or(1, |n| n.get())
+                    .min(10),
                 n => n,
             };
             for p in parse_all(ctx, &jobs, workers, &mut report) {
                 for (number, name) in p.models {
                     antigravity::prefer_name(self.ag_models.entry(number).or_default(), &name);
                 }
-                self.files.insert(p.entry.path.clone(), FileEntry { generation, ..p.entry });
+                self.files.insert(
+                    p.entry.path.clone(),
+                    FileEntry {
+                        generation,
+                        ..p.entry
+                    },
+                );
                 changed = true;
             }
             if let Err(e) = ctx.check() {
@@ -159,7 +178,11 @@ impl Index {
     fn mark_deleted(&mut self, files: &[Candidate], live: &[PathBuf]) -> bool {
         let present: HashSet<_> = files.iter().map(|c| c.path.to_string_lossy()).collect();
         let mut changed = false;
-        for f in self.files.values_mut().filter(|f| !f.gone && !present.contains(f.path.as_str())) {
+        for f in self
+            .files
+            .values_mut()
+            .filter(|f| !f.gone && !present.contains(f.path.as_str()))
+        {
             if live.iter().any(|root| Path::new(&f.path).starts_with(root)) {
                 f.gone = true;
                 changed = true;
@@ -174,7 +197,9 @@ impl Index {
         let mut changed = false;
         let mut update = |list: PathBuf, read: &dyn Fn(&Path) -> Option<meta::Found>| {
             let key = list.to_string_lossy().into_owned();
-            let Some(stamp) = stamp(&list).filter(|s| self.meta_stamp.get(&key) != Some(s)) else { return };
+            let Some(stamp) = stamp(&list).filter(|s| self.meta_stamp.get(&key) != Some(s)) else {
+                return;
+            };
             let Some(found) = read(&list) else { return };
             for (session, m) in found {
                 self.meta.entry(session).or_default().merge(&m);
@@ -194,7 +219,8 @@ impl Index {
                 update(db, &|db| meta::codex_threads(ctx, db));
             }
         }
-        for db in fsutil::glob(&paths::gemini_dir().join("antigravity*/conversation_summaries.db")) {
+        for db in fsutil::glob(&paths::gemini_dir().join("antigravity*/conversation_summaries.db"))
+        {
             update(db, &|db| meta::antigravity_summaries(ctx, db));
         }
         changed
@@ -203,7 +229,11 @@ impl Index {
 
 /// Size and mtime of a file and its write-ahead log; `None` when it's gone.
 fn stamp(p: &Path) -> Option<String> {
-    let of = |p: &Path| fs::metadata(p).ok().map(|m| format!("{}:{}", m.len(), mtime_nanos(&m)));
+    let of = |p: &Path| {
+        fs::metadata(p)
+            .ok()
+            .map(|m| format!("{}:{}", m.len(), mtime_nanos(&m)))
+    };
     let own = of(p)?;
     Some(match of(&wal_path(p)) {
         Some(wal) => format!("{own}:{wal}"),
@@ -297,7 +327,11 @@ impl Job<'_> {
         if let Err(e) = res {
             entry.err = format!("{e:#}");
         }
-        Parsed { entry, models, bytes }
+        Parsed {
+            entry,
+            models,
+            bytes,
+        }
     }
 }
 
@@ -322,14 +356,21 @@ fn read_compressed(path: &Path, f: impl FnMut(&[u8])) -> Result<()> {
     let (_, res) = lines::each_line(zstd::Decoder::new(file)?, true, f);
     res.map_err(|e| match e.kind() {
         std::io::ErrorKind::UnexpectedEof => anyhow!("unexpected EOF"),
-        _ if e.to_string() == "Unknown frame descriptor" => anyhow!("invalid input: magic number mismatch"),
+        _ if e.to_string() == "Unknown frame descriptor" => {
+            anyhow!("invalid input: magic number mismatch")
+        }
         _ => anyhow!("{e}"),
     })
 }
 
 /// Parses `jobs` on `workers` threads. When cancelled, files not started yet
 /// are left out.
-fn parse_all(ctx: &Ctx, jobs: &[Job], workers: usize, report: &mut dyn FnMut(Progress)) -> Vec<Parsed> {
+fn parse_all(
+    ctx: &Ctx,
+    jobs: &[Job],
+    workers: usize,
+    report: &mut dyn FnMut(Progress),
+) -> Vec<Parsed> {
     let next = AtomicUsize::new(0);
     let (tx, rx) = mpsc::channel();
     let mut out = Vec::with_capacity(jobs.len());
@@ -344,7 +385,10 @@ fn parse_all(ctx: &Ctx, jobs: &[Job], workers: usize, report: &mut dyn FnMut(Pro
         for _ in 0..workers.min(jobs.len()) {
             let (tx, next) = (tx.clone(), &next);
             s.spawn(move || {
-                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)).filter(|_| !ctx.cancelled()) {
+                while let Some(job) = jobs
+                    .get(next.fetch_add(1, Ordering::Relaxed))
+                    .filter(|_| !ctx.cancelled())
+                {
                     let _ = tx.send(job.parse(ctx));
                 }
             });

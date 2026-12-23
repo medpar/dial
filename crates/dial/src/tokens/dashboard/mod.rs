@@ -68,11 +68,33 @@ pub struct Dashboard {
 }
 
 const FACT_COLUMNS: [&str; 15] = [
-    "day", "platform", "app", "machine", "account", "model", "project", "flags", "requests", "input",
-    "cache_write", "cache_read", "output", "reasoning", "cost_micros",
+    "day",
+    "platform",
+    "app",
+    "machine",
+    "account",
+    "model",
+    "project",
+    "flags",
+    "requests",
+    "input",
+    "cache_write",
+    "cache_read",
+    "output",
+    "reasoning",
+    "cost_micros",
 ];
-const HOUR_COLUMNS: [&str; 9] =
-    ["day", "hour", "platform", "app", "machine", "account", "tokens", "cost_micros", "requests"];
+const HOUR_COLUMNS: [&str; 9] = [
+    "day",
+    "hour",
+    "platform",
+    "app",
+    "machine",
+    "account",
+    "tokens",
+    "cost_micros",
+    "requests",
+];
 
 /// The columns of a `facts` row. Days count from `first_day`; the other
 /// dimensions are positions in the list of the same name.
@@ -267,7 +289,12 @@ pub enum Platform {
 }
 
 impl Platform {
-    const ALL: [Platform; 4] = [Platform::Claude, Platform::Codex, Platform::Antigravity, Platform::Gemini];
+    const ALL: [Platform; 4] = [
+        Platform::Claude,
+        Platform::Codex,
+        Platform::Antigravity,
+        Platform::Gemini,
+    ];
 
     fn of(source: Source) -> Platform {
         match source {
@@ -375,7 +402,12 @@ impl LabelledFile<'_> {
     /// strongly attributed ones, then the host's own transcript over a partial
     /// mirror of it, then files that still exist.
     fn rank(&self) -> (bool, bool, bool, &str) {
-        (!self.strong, !self.file.ssh_host.is_empty(), self.file.gone, &self.file.path)
+        (
+            !self.strong,
+            !self.file.ssh_host.is_empty(),
+            self.file.gone,
+            &self.file.path,
+        )
     }
 }
 
@@ -427,39 +459,78 @@ impl<'a> Dimensions<'a> {
     ) -> LabelledFile<'f> {
         let platform = Platform::of(file.source);
         let meta = session_meta(file, origin, local);
-        let ssh_host = if meta.ssh_host.is_empty() { &file.ssh_host } else { &meta.ssh_host };
+        let ssh_host = if meta.ssh_host.is_empty() {
+            &file.ssh_host
+        } else {
+            &meta.ssh_host
+        };
         let machine = if ssh_host.is_empty() {
             origin.machine.to_string()
         } else {
             self.resolver.machine_for_host(ssh_host, origin.machine)
         };
-        let first_use = file.recs.iter().map(|r| r.ts).filter(|ts| *ts > 0).min().unwrap_or(0);
-        let (account, strong) =
-            self.resolver.account(file, recorded_account, platform, &meta, origin.switches, first_use);
+        let first_use = file
+            .recs
+            .iter()
+            .map(|r| r.ts)
+            .filter(|ts| *ts > 0)
+            .min()
+            .unwrap_or(0);
+        let (account, strong) = self.resolver.account(
+            file,
+            recorded_account,
+            platform,
+            &meta,
+            origin.switches,
+            first_use,
+        );
         let or = |a: &str, b: &str| if a.is_empty() { b } else { a }.to_string();
         let labels = Labels {
             project: self.projects.at(&or(&file.cwd, &meta.cwd)),
             session: format!("{}:{}", platform.id(), file.session),
             title: or(&file.title, &meta.title),
-            ..self.labels(platform, &or(&file.app, platform.default_app()), &machine, &account)
+            ..self.labels(
+                platform,
+                &or(&file.app, platform.default_app()),
+                &machine,
+                &account,
+            )
         };
-        LabelledFile { file, origin, labels, model: meta.model, strong }
+        LabelledFile {
+            file,
+            origin,
+            labels,
+            model: meta.model,
+            strong,
+        }
     }
 
     /// Counts the Codex threads that no rollout accounts for (older Codex
     /// versions, or rollouts deleted since): Codex's thread table still knows
     /// the total, which is split like the rest of Codex's usage.
-    fn add_threads(&mut self, tally: &mut Tally, origin: &Origin, split: CodexSplit, seen: &mut HashSet<String>) {
+    fn add_threads(
+        &mut self,
+        tally: &mut Tally,
+        origin: &Origin,
+        split: CodexSplit,
+        seen: &mut HashSet<String>,
+    ) {
         // A remote's switches aren't consulted for its threads.
         let switches: Switches = origin.switches.map(|_| &[][..]);
         for (key, m) in origin.index.meta.range("codex:".to_string()..) {
-            let Some(thread) = key.strip_prefix("codex:") else { break };
+            let Some(thread) = key.strip_prefix("codex:") else {
+                break;
+            };
             let session = format!("codex:{thread}");
             if m.tokens <= 0 || !seen.insert(session.clone()) {
                 continue;
             }
             let ts = if m.created != 0 { m.created } else { m.updated };
-            let r = Rec { ts, flags: ESTIMATED, ..split.of(m.tokens) };
+            let r = Rec {
+                ts,
+                flags: ESTIMATED,
+                ..split.of(m.tokens)
+            };
             let account = if m.account.is_empty() {
                 self.resolver
                     .active_at("codex", ts, switches)
@@ -478,7 +549,15 @@ impl<'a> Dimensions<'a> {
                 title: m.title.clone(),
                 ..self.labels(Platform::Codex, app, origin.machine, &account)
             };
-            tally.add(&r, if m.model.is_empty() { "codex-unknown" } else { &m.model }, &labels);
+            tally.add(
+                &r,
+                if m.model.is_empty() {
+                    "codex-unknown"
+                } else {
+                    &m.model
+                },
+                &labels,
+            );
         }
     }
 
@@ -489,9 +568,15 @@ impl<'a> Dimensions<'a> {
                 Api::Anthropic => (Platform::Claude, "anthropic-api"),
                 Api::OpenAi => (Platform::Codex, "openai-api"),
             };
-            let org = if history.org.is_empty() { format!("{} API", api.name()) } else { history.org.clone() };
+            let org = if history.org.is_empty() {
+                format!("{} API", api.name())
+            } else {
+                history.org.clone()
+            };
             for u in &history.usage {
-                let Some(day) = super::day_number(&u.day) else { continue };
+                let Some(day) = super::day_number(&u.day) else {
+                    continue;
+                };
                 let r = Rec {
                     ts: zone.midnight(day) + 12 * HOUR,
                     input: u.input,
@@ -507,7 +592,10 @@ impl<'a> Dimensions<'a> {
                     continue;
                 }
                 let session = format!("{app}:{}", day_string(zone.day(r.ts)));
-                let labels = Labels { session, ..self.labels(platform, app, "cloud", &format!("org:{org}")) };
+                let labels = Labels {
+                    session,
+                    ..self.labels(platform, app, "cloud", &format!("org:{org}"))
+                };
                 tally.add(&r, &u.model, &labels);
             }
         }
@@ -551,32 +639,60 @@ impl CodexSplit {
     fn of(self, tokens: i64) -> Rec {
         let all = self.input + self.cached + self.output;
         if all <= 0 {
-            return Rec { input: tokens, ..Rec::default() };
+            return Rec {
+                input: tokens,
+                ..Rec::default()
+            };
         }
         let share = |part: i64| (tokens as f64 * part as f64 / all as f64) as i64;
         let (input, cr) = (share(self.input), share(self.cached));
-        Rec { input, cr, out: tokens - input - cr, ..Rec::default() }
+        Rec {
+            input,
+            cr,
+            out: tokens - input - cr,
+            ..Rec::default()
+        }
     }
 }
 
 pub fn build(input: Input) -> Dashboard {
     let zone = &input.zone;
-    let mut origins = vec![Origin { index: input.local, machine: "local", switches: None }];
-    origins.extend(
-        input.remotes.iter().map(|r| Origin { index: r.index(), machine: &r.name, switches: Some(&r.timeline) }),
-    );
+    let mut origins = vec![Origin {
+        index: input.local,
+        machine: "local",
+        switches: None,
+    }];
+    origins.extend(input.remotes.iter().map(|r| Origin {
+        index: r.index(),
+        machine: &r.name,
+        switches: Some(&r.timeline),
+    }));
     let mut dims = Dimensions::new(input.settings, &origins);
     let mut files: Vec<LabelledFile> = Vec::new();
     for origin in &origins {
         // Subagent transcripts carry no account line of their own: they inherit
         // the one their parent session's transcript recorded.
         let mut accounts: HashMap<(Source, &str), &str> = HashMap::new();
-        for f in origin.index.files.values().filter(|f| !f.account.is_empty() && !f.session.is_empty()) {
+        for f in origin
+            .index
+            .files
+            .values()
+            .filter(|f| !f.account.is_empty() && !f.session.is_empty())
+        {
             accounts.entry((f.source, &f.session)).or_insert(&f.account);
         }
         for f in origin.index.files.values() {
-            let inherited = || accounts.get(&(f.source, f.session.as_str())).copied().unwrap_or_default();
-            let account = if f.account.is_empty() { inherited() } else { &f.account };
+            let inherited = || {
+                accounts
+                    .get(&(f.source, f.session.as_str()))
+                    .copied()
+                    .unwrap_or_default()
+            };
+            let account = if f.account.is_empty() {
+                inherited()
+            } else {
+                &f.account
+            };
             files.push(dims.label(f, origin, input.local, account));
         }
     }
@@ -584,7 +700,8 @@ pub fn build(input: Input) -> Dashboard {
 
     let mut tally = Tally::new(zone, input.now.unix());
     let mut sources = Sources::default();
-    let mut seen: HashSet<u64, ById> = HashSet::with_capacity_and_hasher(input.local.records(), ById::default());
+    let mut seen: HashSet<u64, ById> =
+        HashSet::with_capacity_and_hasher(input.local.records(), ById::default());
     let mut codex = CodexSplit::default();
     let mut logged = HashSet::new();
     for f in &files {
@@ -594,8 +711,13 @@ pub fn build(input: Input) -> Dashboard {
                 continue;
             }
             let model = match f.file.source {
-                Source::Antigravity => model_name(&r.model, &[&f.origin.index.ag_models, &input.local.ag_models]),
-                Source::Codex if r.model.as_ref() == "codex-unknown" && !f.model.is_empty() => (&f.model).into(),
+                Source::Antigravity => model_name(
+                    &r.model,
+                    &[&f.origin.index.ag_models, &input.local.ag_models],
+                ),
+                Source::Codex if r.model.as_ref() == "codex-unknown" && !f.model.is_empty() => {
+                    (&f.model).into()
+                }
                 _ => r.model.as_ref().into(),
             };
             let day = tally.add(r, &model, &f.labels);
@@ -636,9 +758,18 @@ pub fn build(input: Input) -> Dashboard {
         ..tally.totals
     };
 
-    let Dimensions { resolver, platforms, apps, machines, accounts, projects } = dims;
+    let Dimensions {
+        resolver,
+        platforms,
+        apps,
+        machines,
+        accounts,
+        projects,
+    } = dims;
     let subscriptions = accounts.list.iter().enumerate().flat_map(|(i, id)| {
-        let since = first_use.get(&(i as i64)).map_or(String::new(), |d| day_string(*d));
+        let since = first_use
+            .get(&(i as i64))
+            .map_or(String::new(), |d| day_string(*d));
         resolver.plans(i, id, &since, zone)
     });
     let rate = fx::load(input.network).unwrap_or_default();
@@ -657,11 +788,18 @@ pub fn build(input: Input) -> Dashboard {
         first_day: day_string(first_day),
         days: today - first_day + 1,
         subscriptions: subscriptions.collect(),
-        accounts: accounts.list.iter().map(|id| resolver.describe(id)).collect(),
+        accounts: accounts
+            .list
+            .iter()
+            .map(|id| resolver.describe(id))
+            .collect(),
         platforms: platforms
             .list
             .into_iter()
-            .map(|id| Named { name: Platform::name_of(&id).into(), id })
+            .map(|id| Named {
+                name: Platform::name_of(&id).into(),
+                id,
+            })
             .collect(),
         apps: apps.list.into_iter().map(App::new).collect(),
         machines: machines.list.into_iter().map(Machine::new).collect(),
@@ -669,7 +807,11 @@ pub fn build(input: Input) -> Dashboard {
         projects: projects
             .into_list()
             .into_iter()
-            .map(|p| Project { paths: p.paths(), id: p.id, name: p.name })
+            .map(|p| Project {
+                paths: p.paths(),
+                id: p.id,
+                name: p.name,
+            })
             .collect(),
         fact_columns: FACT_COLUMNS,
         facts: rows(tally.facts, first_day),
@@ -686,8 +828,14 @@ pub fn build(input: Input) -> Dashboard {
 }
 
 /// Key and sums side by side, in key order, with days counted from `first_day`.
-fn rows<const K: usize, const V: usize>(sums: HashMap<[i64; K], [i64; V]>, first_day: i64) -> Vec<Vec<i64>> {
-    let mut rows: Vec<Vec<i64>> = sums.iter().map(|(k, v)| [&k[..], &v[..]].concat()).collect();
+fn rows<const K: usize, const V: usize>(
+    sums: HashMap<[i64; K], [i64; V]>,
+    first_day: i64,
+) -> Vec<Vec<i64>> {
+    let mut rows: Vec<Vec<i64>> = sums
+        .iter()
+        .map(|(k, v)| [&k[..], &v[..]].concat())
+        .collect();
     rows.sort_unstable();
     for row in &mut rows {
         row[column::DAY] -= first_day;
@@ -702,7 +850,11 @@ impl App {
             "openai" => Platform::Codex.id(),
             prefix => prefix,
         };
-        App { name: app_name(&id).into(), platform: platform.into(), id }
+        App {
+            name: app_name(&id).into(),
+            platform: platform.into(),
+            id,
+        }
     }
 }
 
@@ -718,7 +870,11 @@ impl Machine {
             "cloud" => "Provider API".into(),
             _ => id.clone(),
         };
-        Machine { remote: id != "local", name, id }
+        Machine {
+            remote: id != "local",
+            name,
+            id,
+        }
     }
 }
 
@@ -776,11 +932,18 @@ impl<'a> Sources<'a> {
             .0
             .into_iter()
             .map(|((source, machine), sums)| {
-                let days = sums.days.map(|(first, last)| (day_string(first), day_string(last))).unwrap_or_default();
+                let days = sums
+                    .days
+                    .map(|(first, last)| (day_string(first), day_string(last)))
+                    .unwrap_or_default();
                 SourceStat {
                     id: source.id(),
                     name: source.name(),
-                    roots: if machine == "local" { root_paths(&roots, source) } else { Vec::new() },
+                    roots: if machine == "local" {
+                        root_paths(&roots, source)
+                    } else {
+                        Vec::new()
+                    },
                     machine: machine.into(),
                     first: days.0,
                     last: days.1,
@@ -788,7 +951,14 @@ impl<'a> Sources<'a> {
                 }
             })
             .collect();
-        list.sort_by_cached_key(|s| (s.machine != "local", s.machine.clone(), Reverse(s.tokens), s.id));
+        list.sort_by_cached_key(|s| {
+            (
+                s.machine != "local",
+                s.machine.clone(),
+                Reverse(s.tokens),
+                s.id,
+            )
+        });
         list
     }
 }
@@ -809,7 +979,8 @@ fn root_paths(roots: &Roots, source: Source) -> Vec<String> {
     let home = paths::home().to_string_lossy().into_owned();
     let tilde = |p: &PathBuf| {
         let p = p.to_string_lossy();
-        p.strip_prefix(&home).map_or_else(|| p.to_string(), |rest| format!("~{rest}"))
+        p.strip_prefix(&home)
+            .map_or_else(|| p.to_string(), |rest| format!("~{rest}"))
     };
     match source {
         Source::ClaudeCode => roots.claude.iter().map(tilde).collect(),
@@ -821,7 +992,10 @@ fn root_paths(roots: &Roots, source: Source) -> Vec<String> {
 
 fn remote_stats(caches: &[RemoteCache], settings: &Settings) -> Vec<RemoteStat> {
     let stat = |r: crate::state::Remote| {
-        let blank = RemoteStat { disabled: settings.skip_remotes, ..RemoteStat::default() };
+        let blank = RemoteStat {
+            disabled: settings.skip_remotes,
+            ..RemoteStat::default()
+        };
         let known = match caches.iter().rfind(|c| c.name == r.name) {
             Some(c) => RemoteStat {
                 synced: c.synced,
@@ -833,7 +1007,11 @@ fn remote_stats(caches: &[RemoteCache], settings: &Settings) -> Vec<RemoteStat> 
             },
             None => blank,
         };
-        RemoteStat { name: r.name, ssh: r.ssh, ..known }
+        RemoteStat {
+            name: r.name,
+            ssh: r.ssh,
+            ..known
+        }
     };
     Config::load().remotes.into_iter().map(stat).collect()
 }

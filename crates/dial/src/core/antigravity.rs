@@ -74,11 +74,19 @@ impl Core {
 
     /// Folds a live Antigravity credential back into its profile.
     pub fn sync_back_antigravity(&self, t: &Target) -> Option<Profile> {
-        let live = t.read().ok().filter(|c| c.has_login() && !c.email().is_empty())?;
+        let live = t
+            .read()
+            .ok()
+            .filter(|c| c.has_login() && !c.email().is_empty())?;
         let Some(mut p) = self.vault.find_by_key(Provider::Antigravity, &live.key()) else {
-            return self.import_antigravity(&live, "", "import", "").ok().map(|(p, _)| p);
+            return self
+                .import_antigravity(&live, "", "import", "")
+                .ok()
+                .map(|(p, _)| p);
         };
-        let Ok(cur) = self.load_antigravity(&p) else { return Some(p) };
+        let Ok(cur) = self.load_antigravity(&p) else {
+            return Some(p);
+        };
         if cur.same_login(&live) {
             return Some(p);
         }

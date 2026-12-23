@@ -17,11 +17,19 @@ pub struct Project {
 
 impl Project {
     fn bucket(id: &str, name: &str) -> Project {
-        Project { id: id.into(), name: name.into(), path: None }
+        Project {
+            id: id.into(),
+            name: name.into(),
+            path: None,
+        }
     }
 
     fn named(name: &str, path: &str) -> Project {
-        Project { id: name.to_lowercase(), name: name.into(), path: Some(path.into()) }
+        Project {
+            id: name.to_lowercase(),
+            name: name.into(),
+            path: Some(path.into()),
+        }
     }
 }
 
@@ -33,11 +41,22 @@ pub fn project_of(cwd: &str) -> Option<Project> {
         return None;
     }
     if let Some(name) = path.strip_prefix("gemini:") {
-        return Some(Project { path: None, ..Project::named(name, "") }).filter(|p| !p.id.is_empty());
+        return Some(Project {
+            path: None,
+            ..Project::named(name, "")
+        })
+        .filter(|p| !p.id.is_empty());
     }
     let mut cwd = path;
-    for marker in ["/.claude/worktrees/", "/.codex/worktrees/", "/.worktrees/", "/worktrees/"] {
-        let Some(i) = cwd.find(marker).filter(|i| *i > 0) else { continue };
+    for marker in [
+        "/.claude/worktrees/",
+        "/.codex/worktrees/",
+        "/.worktrees/",
+        "/worktrees/",
+    ] {
+        let Some(i) = cwd.find(marker).filter(|i| *i > 0) else {
+            continue;
+        };
         if marker == "/.codex/worktrees/" {
             // ~/.codex/worktrees/<hash>/<repo>/…
             if let Some(repo) = cwd[i + marker.len()..].split('/').nth(1) {
@@ -52,11 +71,19 @@ pub fn project_of(cwd: &str) -> Option<Project> {
     if contains(&["/scratch-workspaces/", "/.dial/desktop/", "/scratchpad"]) {
         return Some(Project::bucket("scratch", "Scratch"));
     }
-    if starts(&["/private/tmp", "/tmp", "/var/folders", "/private/var/folders"]) {
+    if starts(&[
+        "/private/tmp",
+        "/tmp",
+        "/var/folders",
+        "/private/var/folders",
+    ]) {
         return Some(Project::bucket("tmp", "Temporary folders"));
     }
     let is_home = |user: &str| !user.contains('/');
-    if *cwd == *paths::home().to_string_lossy() || cwd == "/root" || cwd.strip_prefix("/home/").is_some_and(is_home) {
+    if *cwd == *paths::home().to_string_lossy()
+        || cwd == "/root"
+        || cwd.strip_prefix("/home/").is_some_and(is_home)
+    {
         return Some(Project::bucket("home", "Home folder"));
     }
     let name = paths::base(cwd);
@@ -78,17 +105,30 @@ pub struct Entry {
 
 impl Projects {
     pub fn new() -> Projects {
-        let none = Entry { name: "No project".into(), ..Entry::default() };
-        Projects { index: HashMap::new(), list: vec![none] }
+        let none = Entry {
+            name: "No project".into(),
+            ..Entry::default()
+        };
+        Projects {
+            index: HashMap::new(),
+            list: vec![none],
+        }
     }
 
     /// The index of the project `cwd` belongs to.
     pub fn at(&mut self, cwd: &str) -> usize {
         let Some(p) = project_of(cwd) else { return 0 };
-        let i = *self.index.entry((p.id.clone(), p.name.clone())).or_insert_with(|| {
-            self.list.push(Entry { id: p.id, name: p.name, ..Entry::default() });
-            self.list.len() - 1
-        });
+        let i = *self
+            .index
+            .entry((p.id.clone(), p.name.clone()))
+            .or_insert_with(|| {
+                self.list.push(Entry {
+                    id: p.id,
+                    name: p.name,
+                    ..Entry::default()
+                });
+                self.list.len() - 1
+            });
         self.list[i].paths.extend(p.path);
         i
     }
@@ -112,7 +152,10 @@ mod tests {
     fn projects_of_folders() {
         for (cwd, id) in [
             ("/Users/x/Documents/dial", "dial"),
-            ("/Users/x/Documents/dial/.claude/worktrees/feature-1", "dial"),
+            (
+                "/Users/x/Documents/dial/.claude/worktrees/feature-1",
+                "dial",
+            ),
             ("/Users/x/.codex/worktrees/ab12/Dial/sub", "dial"),
             ("/Users/x/.codex/worktrees/ab12", "x"),
             ("/private/tmp/claude-501/s/1/scratchpad", "scratch"),
@@ -134,9 +177,16 @@ mod tests {
         assert_eq!(projects.at(""), 0);
         let dial = projects.at("/Users/x/Dial");
         assert_eq!(projects.at("/Users/x/Dial/.worktrees/w"), dial);
-        assert_ne!(projects.at("/Users/x/dial"), dial, "names differing in case are listed separately");
+        assert_ne!(
+            projects.at("/Users/x/dial"),
+            dial,
+            "names differing in case are listed separately"
+        );
         let list = projects.into_list();
         assert_eq!(list[dial].name, "Dial");
-        assert_eq!(list[dial].paths(), ["/Users/x/Dial", "/Users/x/Dial/.worktrees/w"]);
+        assert_eq!(
+            list[dial].paths(),
+            ["/Users/x/Dial", "/Users/x/Dial/.worktrees/w"]
+        );
     }
 }

@@ -79,7 +79,11 @@ pub fn remove_import(id: &str) -> Result<()> {
 pub fn import(file: &Path, from: &str, to: &str) -> Result<SpendReport> {
     let mut report = parse(&repair(&fsutil::read(file)?, 1))?;
     report.id = random_id()[..8].into();
-    report.file = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    report.file = file
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     report.imported = Time::now();
     if report.from.is_empty() {
         report.from = from.into();
@@ -106,7 +110,11 @@ struct Header(Vec<String>);
 impl Header {
     fn new(row: &[String]) -> Header {
         let normalize = |h: &String| {
-            let h = h.strip_prefix('\u{feff}').unwrap_or(h).trim().to_lowercase();
+            let h = h
+                .strip_prefix('\u{feff}')
+                .unwrap_or(h)
+                .trim()
+                .to_lowercase();
             h.replace(['_', '-', '(', ')'], " ")
         };
         Header(row.iter().map(normalize).collect())
@@ -124,7 +132,9 @@ impl Header {
 
 fn parse(text: &str) -> Result<SpendReport> {
     let rows = csv::read(text);
-    let [head, rows @ ..] = &rows[..] else { bail!("the file has no data rows") };
+    let [head, rows @ ..] = &rows[..] else {
+        bail!("the file has no data rows")
+    };
     if rows.is_empty() {
         bail!("the file has no data rows");
     }
@@ -137,16 +147,22 @@ fn parse(text: &str) -> Result<SpendReport> {
     let input = h.any(&["prompt", "input"]);
     let output = h.any(&["completion", "output"]);
     let cache_read = h.position(|h| h.contains("cache") && h.contains("read"));
-    let cache_write = h.position(|h| h.contains("cache") && (h.contains("write") || h.contains("creation")));
+    let cache_write =
+        h.position(|h| h.contains("cache") && (h.contains("write") || h.contains("creation")));
     let net = h.any(&["net"]);
     let gross = h.any(&["gross"]).or_else(|| {
-        h.position(|h| !h.contains("net") && ["cost", "spend", "amount"].iter().any(|w| h.contains(w)))
+        h.position(|h| {
+            !h.contains("net") && ["cost", "spend", "amount"].iter().any(|w| h.contains(w))
+        })
     });
     if [input, output, net, gross].iter().all(Option::is_none) {
         bail!("no token or spend columns found (expected e.g. prompt_tokens, completion_tokens, net_spend_usd)");
     }
 
-    let mut report = SpendReport { columns: head.clone(), ..SpendReport::default() };
+    let mut report = SpendReport {
+        columns: head.clone(),
+        ..SpendReport::default()
+    };
     for row in rows {
         if let [only] = &row[..] {
             if only.trim().is_empty() {
@@ -200,11 +216,16 @@ impl SpendRow {
 }
 
 fn parse_count(s: &str) -> i64 {
-    s.replace([',', ' ', '_'], "").parse::<f64>().map_or(0, |v| v as i64)
+    s.replace([',', ' ', '_'], "")
+        .parse::<f64>()
+        .map_or(0, |v| v as i64)
 }
 
 fn parse_money(s: &str) -> f64 {
-    let s = s.replace(['$', '€', ',', ' '], "").replace("USD", "").replace("usd", "");
+    let s = s
+        .replace(['$', '€', ',', ' '], "")
+        .replace("USD", "")
+        .replace("usd", "");
     s.parse().unwrap_or(0.0)
 }
 
@@ -215,8 +236,12 @@ fn normalize_date(s: &str) -> String {
     let day = |candidate: String| day_number(&candidate).map(|_| candidate);
     let part = |range| s.get(range).unwrap_or_default();
     let guess = match (s.len(), s.as_bytes().get(4), s.as_bytes().get(2)) {
-        (10, Some(b'/'), _) if &s[7..8] == "/" => day(format!("{}-{}-{}", part(0..4), part(5..7), part(8..10))),
-        (10, _, Some(b'/')) if part(5..6) == "/" => day(format!("{}-{}-{}", part(6..10), part(0..2), part(3..5))),
+        (10, Some(b'/'), _) if &s[7..8] == "/" => {
+            day(format!("{}-{}-{}", part(0..4), part(5..7), part(8..10)))
+        }
+        (10, _, Some(b'/')) if part(5..6) == "/" => {
+            day(format!("{}-{}-{}", part(6..10), part(0..2), part(3..5)))
+        }
         (8, ..) => day(format!("{}-{}-{}", part(0..4), part(4..6), part(6..8))),
         (7, ..) => day(format!("{s}-01")),
         _ => day(part(0..10).into()),
@@ -239,13 +264,19 @@ mod tests {
         assert_eq!((r.totals.input, r.totals.output), (1500, 300));
         assert!((r.totals.net_usd - 1.75).abs() < 1e-9 && (r.totals.gross_usd - 2.30).abs() < 1e-9);
         let first = &r.rows[0];
-        assert_eq!((first.user.as_str(), first.model.as_str(), first.requests), ("a@x.com", "claude-opus-5-5", 10));
+        assert_eq!(
+            (first.user.as_str(), first.model.as_str(), first.requests),
+            ("a@x.com", "claude-opus-5-5", 10)
+        );
     }
 
     #[test]
     fn periods_and_fallback_columns() {
         let r = parse("Month,Cost\n2026-11,3 USD\n12/05/2026,€2\n").unwrap();
-        assert_eq!((r.from.as_str(), r.to.as_str()), ("2026-11-01", "2026-12-05"));
+        assert_eq!(
+            (r.from.as_str(), r.to.as_str()),
+            ("2026-11-01", "2026-12-05")
+        );
         assert_eq!((r.totals.gross_usd, r.totals.net_usd), (5.0, 0.0));
         for (text, want) in [
             ("a,b\n", "the file has no data rows"),

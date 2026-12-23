@@ -86,28 +86,64 @@ impl Emitter {
     }
 
     pub fn status(&self, msg: &str) {
-        self.emit(Event { event: "status", message: msg.into(), ..Event::default() });
+        self.emit(Event {
+            event: "status",
+            message: msg.into(),
+            ..Event::default()
+        });
     }
     pub fn status_with(&self, msg: &str, data: Option<Raw>) {
-        self.emit(Event { event: "status", message: msg.into(), data, ..Event::default() });
+        self.emit(Event {
+            event: "status",
+            message: msg.into(),
+            data,
+            ..Event::default()
+        });
     }
     pub fn url(&self, u: &str) {
-        self.emit(Event { event: "url", url: u.into(), ..Event::default() });
+        self.emit(Event {
+            event: "url",
+            url: u.into(),
+            ..Event::default()
+        });
     }
     pub fn code(&self, c: &str) {
-        self.emit(Event { event: "code", code: c.into(), ..Event::default() });
+        self.emit(Event {
+            event: "code",
+            code: c.into(),
+            ..Event::default()
+        });
     }
     pub fn prompt(&self, text: &str, secret: bool) {
-        self.emit(Event { event: "prompt", text: text.into(), secret, ..Event::default() });
+        self.emit(Event {
+            event: "prompt",
+            text: text.into(),
+            secret,
+            ..Event::default()
+        });
     }
     pub fn log(&self, text: &str) {
-        self.emit(Event { event: "log", text: text.into(), ..Event::default() });
+        self.emit(Event {
+            event: "log",
+            text: text.into(),
+            ..Event::default()
+        });
     }
     pub fn done_ok(&self, msg: &str, data: Option<Raw>) {
-        self.emit(Event { event: "done", ok: true, message: msg.into(), data, ..Event::default() });
+        self.emit(Event {
+            event: "done",
+            ok: true,
+            message: msg.into(),
+            data,
+            ..Event::default()
+        });
     }
     pub fn done_err(&self, err: &str) {
-        self.emit(Event { event: "done", error: err.into(), ..Event::default() });
+        self.emit(Event {
+            event: "done",
+            error: err.into(),
+            ..Event::default()
+        });
     }
 }
 
@@ -120,8 +156,10 @@ struct Patterns {
 fn patterns() -> &'static Patterns {
     static P: OnceLock<Patterns> = OnceLock::new();
     P.get_or_init(|| Patterns {
-        ansi: Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
-            .expect("ansi pattern"),
+        ansi: Regex::new(
+            r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]",
+        )
+        .expect("ansi pattern"),
         url: Regex::new(r#"https?://[^\s"'<>)\]]+"#).expect("url pattern"),
         code: Regex::new(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b").expect("code pattern"),
     })
@@ -160,17 +198,33 @@ struct OauthState {
     submitted: Vec<(String, Instant)>,
 }
 
-const STDIN_ASKS: [&str; 6] =
-    ["paste code", "enter code", "authorization code", "password", "passphrase", "if prompted"];
-const FAILURE_WORDS: [&str; 7] =
-    ["couldn't", "could not", "failed", "error:", "invalid", "expired", "denied"];
+const STDIN_ASKS: [&str; 6] = [
+    "paste code",
+    "enter code",
+    "authorization code",
+    "password",
+    "passphrase",
+    "if prompted",
+];
+const FAILURE_WORDS: [&str; 7] = [
+    "couldn't",
+    "could not",
+    "failed",
+    "error:",
+    "invalid",
+    "expired",
+    "denied",
+];
 
 fn contains_any(s: &str, words: &[&str]) -> bool {
     words.iter().any(|w| s.contains(w))
 }
 
 fn query(u: &Url, key: &str) -> String {
-    u.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned()).unwrap_or_default()
+    u.query_pairs()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default()
 }
 
 impl OauthState {
@@ -219,7 +273,9 @@ impl OauthState {
 }
 
 fn is_loopback_url(raw: &str) -> bool {
-    let Ok(u) = Url::parse(raw.trim()) else { return false };
+    let Ok(u) = Url::parse(raw.trim()) else {
+        return false;
+    };
     matches!(u.scheme(), "http" | "https")
         && matches!(
             u.host_str().unwrap_or_default().to_lowercase().as_str(),
@@ -364,7 +420,11 @@ impl Session {
     }
 
     fn deliver_code(self: &Arc<Self>, st: &mut OauthState, code: &str, got_state: &str) {
-        let state = if got_state.is_empty() { &st.state_param } else { got_state };
+        let state = if got_state.is_empty() {
+            &st.state_param
+        } else {
+            got_state
+        };
         let target = build_callback_url(&st.redirect_uri, code, state);
         st.record_submitted(&target);
         self.deliver(target);
@@ -377,7 +437,9 @@ impl Session {
 }
 
 fn build_callback_url(base: &str, code: &str, state: &str) -> String {
-    let Ok(mut u) = Url::parse(base) else { return base.to_string() };
+    let Ok(mut u) = Url::parse(base) else {
+        return base.to_string();
+    };
     let mut q: BTreeMap<String, String> = u.query_pairs().into_owned().collect();
     q.insert("code".into(), code.into());
     if !state.is_empty() {
@@ -403,7 +465,9 @@ fn deliver_loopback(ctx: &Ctx, target: &str, emit: &Emitter) {
     };
     match sent {
         Ok((status, _, _)) => {
-            emit.log(&format!("Callback delivered to local server (HTTP {status})"));
+            emit.log(&format!(
+                "Callback delivered to local server (HTTP {status})"
+            ));
             if (200..400).contains(&status) {
                 emit.status("Callback received — finishing sign-in…");
             }
@@ -456,9 +520,13 @@ pub fn run(ctx: &Ctx, mut opt: RunOptions) -> Result<()> {
     }
 
     let mut cmd = command(&opt, &path, &args);
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-    let mut child =
-        cmd.spawn().map_err(|e| anyhow!("{}", exec::start_error(&path.to_string_lossy(), &e)))?;
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| anyhow!("{}", exec::start_error(&path.to_string_lossy(), &e)))?;
     let pgid = child.id() as i32;
 
     let session = Arc::new(Session {
@@ -493,8 +561,14 @@ pub fn run(ctx: &Ctx, mut opt: RunOptions) -> Result<()> {
     };
 
     let readers: Vec<_> = [
-        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
     ]
     .into_iter()
     .flatten()
@@ -537,7 +611,9 @@ fn watch(session: &Session, pgid: i32) {
         return;
     }
     exec::kill(-pgid, libc::SIGTERM);
-    if !finished(Duration::from_millis(1500), &|| session.done.load(Ordering::SeqCst)) {
+    if !finished(Duration::from_millis(1500), &|| {
+        session.done.load(Ordering::SeqCst)
+    }) {
         exec::kill(-pgid, libc::SIGKILL);
     }
 }
@@ -569,7 +645,11 @@ fn read_streaming_lines(mut r: impl Read + Send + 'static, mut emit: impl FnMut(
         }
     };
     loop {
-        let wait = if pending.is_empty() { Duration::from_secs(3600) } else { Duration::from_millis(150) };
+        let wait = if pending.is_empty() {
+            Duration::from_secs(3600)
+        } else {
+            Duration::from_millis(150)
+        };
         match rx.recv_timeout(wait) {
             Ok(data) => {
                 for b in data {
@@ -651,8 +731,11 @@ mod tests {
     fn partial_prompts_flush() {
         let (r, mut w) = std::io::pipe().unwrap();
         let (tx, rx) = mpsc::channel();
-        let t = std::thread::spawn(move || read_streaming_lines(r, move |l| tx.send(l.to_string()).unwrap()));
-        w.write_all(b"first\nsecond\rEnter authorization code: ").unwrap();
+        let t = std::thread::spawn(move || {
+            read_streaming_lines(r, move |l| tx.send(l.to_string()).unwrap())
+        });
+        w.write_all(b"first\nsecond\rEnter authorization code: ")
+            .unwrap();
         for want in ["first", "second", "Enter authorization code: "] {
             assert_eq!(rx.recv_timeout(WAIT).unwrap(), want);
         }
@@ -669,9 +752,14 @@ mod tests {
             for conn in srv.incoming() {
                 let mut conn = conn.unwrap();
                 let mut line = String::new();
-                BufReader::new(conn.try_clone().unwrap()).read_line(&mut line).unwrap();
+                BufReader::new(conn.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
                 let path = line.split(' ').nth(1).unwrap().to_string();
-                conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+                conn.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                )
+                .unwrap();
                 let u = Url::parse(&format!("http://x{path}")).unwrap();
                 if tx.send((query(&u, "code"), query(&u, "state"))).is_err() {
                     return;
@@ -683,7 +771,11 @@ mod tests {
 
     /// A session whose child is `cat`, so tests can read what reached stdin.
     fn session(emitter: Emitter) -> (Arc<Session>, std::process::Child) {
-        let mut child = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         let s = Session {
             ctx: Ctx::background(),
             emitter,
@@ -698,7 +790,12 @@ mod tests {
     fn stdin_of(s: &Session, child: &mut std::process::Child) -> String {
         drop(locked(&s.child_stdin).take());
         let mut out = String::new();
-        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
         child.wait().unwrap();
         out
     }
@@ -711,7 +808,10 @@ mod tests {
     fn oauth_input_routes_to_loopback() {
         let (base, rx) = callback_server();
         let expect = |code: &str, state: &str| {
-            assert_eq!(rx.recv_timeout(WAIT).unwrap(), (code.to_string(), state.to_string()))
+            assert_eq!(
+                rx.recv_timeout(WAIT).unwrap(),
+                (code.to_string(), state.to_string())
+            )
         };
         let (s, mut child) = session(Emitter::none());
         assert!(s.try_deliver_oauth(&format!("{base}?code=direct123&state=st1")));
@@ -735,7 +835,9 @@ mod tests {
         let (s, mut child) = session(Emitter::none());
         locked(&s.state).observe_url("https://claude.ai/oauth/authorize?client_id=cl&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=cs");
         locked(&s.state).observe_line("Paste code here if prompted >");
-        assert!(s.try_deliver_oauth("https://platform.claude.com/oauth/code/callback?code=clcode&state=cs"));
+        assert!(s.try_deliver_oauth(
+            "https://platform.claude.com/oauth/code/callback?code=clcode&state=cs"
+        ));
         assert!(locked(&s.state).contains_submitted("clcode#cs"));
         assert!(locked(&s.state).contains_submitted("clcode"));
         assert_eq!(stdin_of(&s, &mut child), "clcode#cs\n");
@@ -749,13 +851,25 @@ mod tests {
             "https://accounts.google.com/o/oauth2/auth?client_id=g&redirect_uri=http%3A%2F%2Flocalhost%3A1%2F&state=gs"
         ));
         let ev = rx.recv_timeout(WAIT).unwrap();
-        assert!(ev.event == "status" && ev.message.contains("redirect"), "{ev:?}");
+        assert!(
+            ev.event == "status" && ev.message.contains("redirect"),
+            "{ev:?}"
+        );
         assert!(!s.try_deliver_oauth("my-secret-password"));
         assert_eq!(stdin_of(&s, &mut child), "");
-        for bad in ["https://example.com/cb", "http://127.0.0.1.evil.com/", "file:///etc/passwd", "not-a-url"] {
+        for bad in [
+            "https://example.com/cb",
+            "http://127.0.0.1.evil.com/",
+            "file:///etc/passwd",
+            "not-a-url",
+        ] {
             assert!(!is_loopback_url(bad), "{bad}");
         }
-        for good in ["http://localhost:1455/cb", "http://127.0.0.1:8080/cb", "http://[::1]:9000/cb"] {
+        for good in [
+            "http://localhost:1455/cb",
+            "http://127.0.0.1:8080/cb",
+            "http://[::1]:9000/cb",
+        ] {
             assert!(is_loopback_url(good), "{good}");
         }
     }
@@ -805,7 +919,9 @@ exit 1"#,
             "SUPER_SECRET_CODE_999\n",
         );
         res.unwrap();
-        assert!(events.iter().any(|e| e.event == "url" && e.url.contains("claude.ai")));
+        assert!(events
+            .iter()
+            .any(|e| e.event == "url" && e.url.contains("claude.ai")));
         assert!(events.iter().any(|e| e.event == "prompt" && !e.secret));
         assert!(events.iter().any(|e| e.text == "GOT_EXPECTED_CODE"));
         assert!(!events.iter().any(|e| e.text.contains("SUPER_SECRET")));

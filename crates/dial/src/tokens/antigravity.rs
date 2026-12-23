@@ -32,16 +32,26 @@ pub fn parse(ctx: &Ctx, file: &mut FileEntry) -> Result<BTreeMap<u64, String>> {
     }
     let name = file_name(Path::new(&file.path));
     file.session = name.strip_suffix(".db").unwrap_or(&name).into();
-    file.app = if file.path.contains("antigravity-cli") { "antigravity-cli" } else { "antigravity-app" }.into();
+    file.app = if file.path.contains("antigravity-cli") {
+        "antigravity-cli"
+    } else {
+        "antigravity-app"
+    }
+    .into();
 
     let mut learned = BTreeMap::new();
     let mut models = ModelNames::default();
     let mut by_id: HashMap<u64, usize, ById> = HashMap::default();
     for line in String::from_utf8_lossy(&out).lines() {
         let mut parts = line.splitn(3, '|');
-        let (Some(table), Some(idx), Some(blob)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let (Some(table), Some(idx), Some(blob)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
         let Some(blob) = unhex(blob) else { continue };
-        let Some(m) = Message::parse(&blob) else { continue };
+        let Some(m) = Message::parse(&blob) else {
+            continue;
+        };
         match table {
             "G" => {
                 let Some(g) = m.sub(1) else { continue };
@@ -69,11 +79,16 @@ pub fn parse(ctx: &Ctx, file: &mut FileEntry) -> Result<BTreeMap<u64, String>> {
                 if r.total() == 0 {
                     continue;
                 }
-                let number = [usage.int(1), m.int(11)].into_iter().find(|n| *n != 0).unwrap_or(0) as u64;
+                let number = [usage.int(1), m.int(11)]
+                    .into_iter()
+                    .find(|n| *n != 0)
+                    .unwrap_or(0) as u64;
                 r.model = models.get(&format!("{NUMBERED}{number}"));
                 // 9.7 is the model call's message id; field 12 of the step is
                 // shared by every call of a turn, so it can't identify a call.
-                let key = [usage.str(7), usage.str(11)].into_iter().find(|k| !k.is_empty());
+                let key = [usage.str(7), usage.str(11)]
+                    .into_iter()
+                    .find(|k| !k.is_empty());
                 r.id = match key {
                     Some(key) => hash_key(&["ag", &key]),
                     None => hash_key(&["ag-step", &file.session, idx]),
@@ -105,7 +120,9 @@ pub fn prefer_name(current: &mut String, next: &str) {
 
 /// Resolves a numbered model with the names learned so far.
 pub fn model_name<'a>(model: &'a str, names: &[&BTreeMap<u64, String>]) -> Cow<'a, str> {
-    let Some(number) = model.strip_prefix(NUMBERED) else { return model.into() };
+    let Some(number) = model.strip_prefix(NUMBERED) else {
+        return model.into();
+    };
     let number = number.parse().unwrap_or(0);
     match names.iter().find_map(|n| n.get(&number)) {
         Some(id) => canonical_model(id).into(),
@@ -119,8 +136,11 @@ pub fn model_name<'a>(model: &'a str, names: &[&BTreeMap<u64, String>]) -> Cow<'
 fn canonical_model(id: &str) -> String {
     static VARIANT: OnceLock<[Regex; 2]> = OnceLock::new();
     let [suffixes, letters] = VARIANT.get_or_init(|| {
-        [r"(-(control|tiered|thinking|high|low|medium))+$", r"^(gemini-.*\d.*?)(-[a-z])+$"]
-            .map(|p| Regex::new(p).expect("variant pattern"))
+        [
+            r"(-(control|tiered|thinking|high|low|medium))+$",
+            r"^(gemini-.*\d.*?)(-[a-z])+$",
+        ]
+        .map(|p| Regex::new(p).expect("variant pattern"))
     });
     let id = suffixes.replace(id, "");
     match letters.captures(&id) {
@@ -131,7 +151,9 @@ fn canonical_model(id: &str) -> String {
 
 /// The path of a file:// address; anything else is returned as it is.
 pub fn file_uri_path(uri: &str) -> String {
-    let Some(rest) = uri.strip_prefix("file://") else { return uri.into() };
+    let Some(rest) = uri.strip_prefix("file://") else {
+        return uri.into();
+    };
     let address = rest.split(['#', '?']).next().unwrap_or_default();
     let path = address.find('/').map_or("", |i| &address[i..]);
     unescape(path).unwrap_or_else(|| rest.into())
@@ -172,10 +194,17 @@ mod tests {
         let local = BTreeMap::from([(7, "gemini-4-neon-h".to_string())]);
         let none = BTreeMap::new();
         assert_eq!(model_name("ag-enum:7", &[&none, &local]), "gemini-4-neon");
-        assert_eq!(model_name("ag-enum:8", &[&none, &local]), "antigravity-model-8");
+        assert_eq!(
+            model_name("ag-enum:8", &[&none, &local]),
+            "antigravity-model-8"
+        );
         assert_eq!(model_name("gpt-6", &[&local]), "gpt-6");
         let mut name = String::new();
-        for next in ["gemini-3.8-flash-control", "gemini-3.8-flash", "gemini-3.8-flash-n"] {
+        for next in [
+            "gemini-3.8-flash-control",
+            "gemini-3.8-flash",
+            "gemini-3.8-flash-n",
+        ] {
             prefer_name(&mut name, next);
         }
         assert_eq!(name, "gemini-3.8-flash");

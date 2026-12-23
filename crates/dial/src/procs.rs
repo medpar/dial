@@ -21,7 +21,10 @@ pub fn list() -> Vec<Proc> {
         .filter_map(|line| {
             let (pid, args) = line.trim().split_once(' ')?;
             let pid = pid.parse().ok().filter(|p| *p > 0)?;
-            Some(Proc { pid, args: args.trim().to_string() })
+            Some(Proc {
+                pid,
+                args: args.trim().to_string(),
+            })
         })
         .collect()
 }
@@ -43,17 +46,28 @@ pub struct ClaudeCli {
 
 pub fn claude_clis(ps: &[Proc]) -> Vec<ClaudeCli> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r"claude/versions/(\d+\.\d+\.\d+)").expect("valid pattern"));
-    const SKIP: [&str; 4] =
-        ["Claude.app/", "Application Support/Claude/", "--chrome-native-host", "auth login"];
+    let re =
+        RE.get_or_init(|| Regex::new(r"claude/versions/(\d+\.\d+\.\d+)").expect("valid pattern"));
+    const SKIP: [&str; 4] = [
+        "Claude.app/",
+        "Application Support/Claude/",
+        "--chrome-native-host",
+        "auth login",
+    ];
     ps.iter()
         .filter(|p| !SKIP.iter().any(|s| p.args.contains(s)))
         .filter_map(|p| {
             let first = first_token(&p.args);
             if let Some(m) = re.captures(first) {
-                return Some(ClaudeCli { pid: p.pid, version: m[1].to_string() });
+                return Some(ClaudeCli {
+                    pid: p.pid,
+                    version: m[1].to_string(),
+                });
             }
-            (paths::base(first) == "claude").then(|| ClaudeCli { pid: p.pid, version: String::new() })
+            (paths::base(first) == "claude").then(|| ClaudeCli {
+                pid: p.pid,
+                version: String::new(),
+            })
         })
         .collect()
 }
@@ -75,18 +89,34 @@ pub struct AgyProc {
 
 pub fn agy_procs(ps: &[Proc]) -> Vec<AgyProc> {
     ps.iter()
-        .filter(|p| ![" login", " usage", "Antigravity.app/"].iter().any(|s| p.args.contains(s)))
+        .filter(|p| {
+            ![" login", " usage", "Antigravity.app/"]
+                .iter()
+                .any(|s| p.args.contains(s))
+        })
         .filter(|p| paths::base(first_token(&p.args)) == "agy")
         .map(|p| {
-            let sub = p.args.split_whitespace().skip(1).find(|f| *f == "acp" || !f.starts_with('-'));
-            AgyProc { pid: p.pid, acp: sub == Some("acp") }
+            let sub = p
+                .args
+                .split_whitespace()
+                .skip(1)
+                .find(|f| *f == "acp" || !f.starts_with('-'));
+            AgyProc {
+                pid: p.pid,
+                acp: sub == Some("acp"),
+            }
         })
         .collect()
 }
 
 /// Compares dotted numeric versions.
 pub fn version_less(a: &str, b: &str) -> bool {
-    let part = |s: &str, i: usize| s.split('.').nth(i).and_then(|p| p.parse::<i64>().ok()).unwrap_or(0);
+    let part = |s: &str, i: usize| {
+        s.split('.')
+            .nth(i)
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
     let n = a.split('.').count().max(b.split('.').count());
     for i in 0..n {
         let (x, y) = (part(a, i), part(b, i));
@@ -102,7 +132,10 @@ mod tests {
     use super::*;
 
     fn p(pid: i32, args: &str) -> Proc {
-        Proc { pid, args: args.into() }
+        Proc {
+            pid,
+            args: args.into(),
+        }
     }
 
     #[test]
@@ -122,7 +155,13 @@ mod tests {
         assert_eq!(c.iter().map(|x| x.pid).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(c[0].version, "2.1.300");
         assert_eq!(codex_clis(&ps).len(), 1);
-        assert_eq!(agy_procs(&ps), [AgyProc { pid: 7, acp: true }, AgyProc { pid: 8, acp: false }]);
+        assert_eq!(
+            agy_procs(&ps),
+            [
+                AgyProc { pid: 7, acp: true },
+                AgyProc { pid: 8, acp: false }
+            ]
+        );
         assert!(version_less("2.1.9", "2.1.296"));
         assert!(!version_less("2.1.296", "2.1.296"));
         assert!(version_less("2.1", "2.1.1"));

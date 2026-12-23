@@ -64,7 +64,12 @@ pub struct Resolver<'a> {
 
 impl<'a> Resolver<'a> {
     pub fn new(settings: &'a Settings) -> Resolver<'a> {
-        let profiles = Vault::open().all().unwrap_or_default().into_iter().map(|p| (p.key(), p)).collect();
+        let profiles = Vault::open()
+            .all()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.key(), p))
+            .collect();
         let mut by_target: HashMap<String, Vec<TimelineEntry>> = HashMap::new();
         for e in timeline() {
             by_target.entry(e.target.clone()).or_default().push(e);
@@ -79,8 +84,14 @@ impl<'a> Resolver<'a> {
     }
 
     /// The first stored account of `provider` that satisfies `is`.
-    fn stored(&self, provider: Provider, is: impl Fn(&Profile) -> bool) -> Option<&(String, Profile)> {
-        self.profiles.iter().find(|(_, p)| p.provider == provider && is(p))
+    fn stored(
+        &self,
+        provider: Provider,
+        is: impl Fn(&Profile) -> bool,
+    ) -> Option<&(String, Profile)> {
+        self.profiles
+            .iter()
+            .find(|(_, p)| p.provider == provider && is(p))
     }
 
     /// Maps partial keys (missing org or user) onto stored accounts.
@@ -122,11 +133,18 @@ impl<'a> Resolver<'a> {
             }
         }
         let home_of = |p: &Profile| format!("{}:{}", p.provider.as_str(), p.id) == file.profile;
-        if let Some((key, _)) = self.profiles.iter().find(|(_, p)| !file.profile.is_empty() && home_of(p)) {
+        if let Some((key, _)) = self
+            .profiles
+            .iter()
+            .find(|(_, p)| !file.profile.is_empty() && home_of(p))
+        {
             return (key.clone(), true);
         }
         if platform == Platform::Claude {
-            let window = file.cwd.strip_prefix(&self.windows).and_then(|rest| rest.split('/').next());
+            let window = file
+                .cwd
+                .strip_prefix(&self.windows)
+                .and_then(|rest| rest.split('/').next());
             if let Some(account) = window.filter(|w| looks_uuid(w)) {
                 return (self.normalize(&format!("claude:{account}/")), true);
             }
@@ -144,7 +162,12 @@ impl<'a> Resolver<'a> {
     /// assigned for that platform, or an "Unattributed" bucket.
     pub fn unattributed(&self, platform: Platform) -> String {
         let key = format!("unknown:{}", platform.id());
-        self.settings.assign.get(&key).filter(|a| !a.is_empty()).cloned().unwrap_or(key)
+        self.settings
+            .assign
+            .get(&key)
+            .filter(|a| !a.is_empty())
+            .cloned()
+            .unwrap_or(key)
     }
 
     /// The account active on `target` at `ts`.
@@ -168,7 +191,10 @@ impl<'a> Resolver<'a> {
             return if fallback == "local" { "ssh" } else { fallback }.into();
         }
         let without_user = |s: &'_ str| s.rfind('@').map_or(0, |i| i + 1);
-        let bare = host[without_user(host)..].split(':').next().unwrap_or_default();
+        let bare = host[without_user(host)..]
+            .split(':')
+            .next()
+            .unwrap_or_default();
         self.remotes
             .iter()
             .find(|r| r.ssh == host || &r.ssh[without_user(&r.ssh)..] == bare || r.name == bare)
@@ -178,10 +204,19 @@ impl<'a> Resolver<'a> {
 
     pub fn describe(&self, key: &str) -> Account {
         let (platform, rest) = key.split_once(':').unwrap_or((key, ""));
-        let stored = self.profiles.iter().rfind(|(k, _)| k == key).map(|(_, p)| p);
+        let stored = self
+            .profiles
+            .iter()
+            .rfind(|(k, _)| k == key)
+            .map(|(_, p)| p);
         let mut a = match stored {
             Some(p) => Account {
-                label: if p.email.is_empty() { p.display() } else { &p.email }.into(),
+                label: if p.email.is_empty() {
+                    p.display()
+                } else {
+                    &p.email
+                }
+                .into(),
                 alias: p.label.clone(),
                 email: p.email.clone(),
                 org: p.org_name.clone(),
@@ -207,7 +242,13 @@ impl<'a> Resolver<'a> {
             "org" => a.label = rest.into(),
             _ => {}
         }
-        if let Some(label) = self.settings.accounts.get(key).map(|s| &s.label).filter(|l| !l.is_empty()) {
+        if let Some(label) = self
+            .settings
+            .accounts
+            .get(key)
+            .map(|s| &s.label)
+            .filter(|l| !l.is_empty())
+        {
             a.label.clone_from(label);
         }
         a
@@ -215,7 +256,13 @@ impl<'a> Resolver<'a> {
 
     /// The subscription periods of an account: the user's own history when set,
     /// otherwise one open period guessed from the stored plan.
-    pub fn plans(&self, account: usize, key: &str, first_use: &str, zone: &Zone) -> Vec<Subscription> {
+    pub fn plans(
+        &self,
+        account: usize,
+        key: &str,
+        first_use: &str,
+        zone: &Zone,
+    ) -> Vec<Subscription> {
         let set = self.settings.accounts.get(key);
         if set.is_some_and(|s| s.no_plan) {
             return Vec::new();
@@ -235,9 +282,15 @@ impl<'a> Resolver<'a> {
                 })
                 .collect();
         }
-        let Some((_, p)) = self.profiles.iter().rfind(|(k, _)| k == key) else { return Vec::new() };
-        let Some(plan) = default_plan(p.provider, &p.plan, &p.tier) else { return Vec::new() };
-        let created = Some(&p.created_at).filter(|t| !t.is_zero()).map(|t| day_string(zone.day(t.unix())));
+        let Some((_, p)) = self.profiles.iter().rfind(|(k, _)| k == key) else {
+            return Vec::new();
+        };
+        let Some(plan) = default_plan(p.provider, &p.plan, &p.tier) else {
+            return Vec::new();
+        };
+        let created = Some(&p.created_at)
+            .filter(|t| !t.is_zero())
+            .map(|t| day_string(zone.day(t.unix())));
         let since = match created {
             Some(created) if first_use.is_empty() || created.as_str() < first_use => created,
             _ => first_use.into(),

@@ -54,7 +54,13 @@ type Counts = [i64; 5];
 
 impl Usage {
     fn counts(&self) -> Counts {
-        [self.input, self.cached, self.cache_write, self.output, self.reasoning]
+        [
+            self.input,
+            self.cached,
+            self.cache_write,
+            self.output,
+            self.reasoning,
+        ]
     }
 }
 
@@ -71,7 +77,11 @@ pub struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     pub fn new(file: &'a mut FileEntry) -> Parser<'a> {
-        Parser { file, models: ModelNames::default(), markers: MARKERS.map(Finder::new) }
+        Parser {
+            file,
+            models: ModelNames::default(),
+            markers: MARKERS.map(Finder::new),
+        }
     }
 
     pub fn line(&mut self, line: &[u8]) {
@@ -80,7 +90,14 @@ impl<'a> Parser<'a> {
         if !self.markers.iter().any(|m| m.find(head).is_some()) {
             return;
         }
-        let Some(Line { timestamp, kind, payload: Some(payload) }) = json::parse(line) else { return };
+        let Some(Line {
+            timestamp,
+            kind,
+            payload: Some(payload),
+        }) = json::parse(line)
+        else {
+            return;
+        };
         let payload = payload.get().as_bytes();
         match kind.as_str() {
             "session_meta" => self.session_meta(payload),
@@ -90,7 +107,13 @@ impl<'a> Parser<'a> {
                 }
             }
             "token_usage_record" => {
-                let Some(Response { id, usage: Some(usage) }) = json::parse(payload) else { return };
+                let Some(Response {
+                    id,
+                    usage: Some(usage),
+                }) = json::parse(payload)
+                else {
+                    return;
+                };
                 let counts = usage.counts();
                 let id = match id.as_str() {
                     "" => hash_key(&["cx-rec", &timestamp, &spell(&counts)]),
@@ -100,7 +123,9 @@ impl<'a> Parser<'a> {
                 self.emit(id, &timestamp, counts);
             }
             "event_msg" => {
-                let Some(event) = json::parse::<Event>(payload) else { return };
+                let Some(event) = json::parse::<Event>(payload) else {
+                    return;
+                };
                 match (event.kind.as_str(), event.settings, event.info) {
                     ("thread_settings_applied", Some(s), _) => self.settings(s),
                     ("token_count", _, Some(Totals { total: Some(total) })) => {
@@ -114,7 +139,9 @@ impl<'a> Parser<'a> {
     }
 
     fn session_meta(&mut self, payload: &[u8]) {
-        let Some(m) = json::parse::<SessionMeta>(payload) else { return };
+        let Some(m) = json::parse::<SessionMeta>(payload) else {
+            return;
+        };
         let file = &mut *self.file;
         if file.session.is_empty() {
             file.session = m.id;
@@ -155,17 +182,30 @@ impl<'a> Parser<'a> {
         }
         let delta: Counts = std::array::from_fn(|i| (total[i] - previous[i]).max(0));
         if delta[0] + delta[3] > 0 {
-            self.emit(hash_key(&["cx-total", timestamp, &spell(&total)]), timestamp, delta);
+            self.emit(
+                hash_key(&["cx-total", timestamp, &spell(&total)]),
+                timestamp,
+                delta,
+            );
         }
     }
 
-    fn emit(&mut self, id: u64, timestamp: &str, [input, cached, cache_write, output, reasoning]: Counts) {
+    fn emit(
+        &mut self,
+        id: u64,
+        timestamp: &str,
+        [input, cached, cache_write, output, reasoning]: Counts,
+    ) {
         let file = &mut *self.file;
         let mut uncached = input - cached - cache_write;
         if uncached < 0 {
             uncached = (input - cached).max(0);
         }
-        let model = if file.codex.model.is_empty() { "codex-unknown" } else { &file.codex.model };
+        let model = if file.codex.model.is_empty() {
+            "codex-unknown"
+        } else {
+            &file.codex.model
+        };
         let fast = matches!(file.codex.tier.to_lowercase().as_str(), "priority" | "fast");
         let r = Rec {
             id,
@@ -233,8 +273,14 @@ mod tests {
         ]);
         assert_eq!(f.recs.len(), 1);
         let r = &f.recs[0];
-        assert_eq!((r.input, r.cr, r.out, r.rs, r.model.as_ref()), (200, 800, 20, 5, "gpt-5.4"));
-        assert_eq!((f.account.as_str(), f.app.as_str()), ("codex:user-1/acc-1", "codex-desktop"));
+        assert_eq!(
+            (r.input, r.cr, r.out, r.rs, r.model.as_ref()),
+            (200, 800, 20, 5, "gpt-5.4")
+        );
+        assert_eq!(
+            (f.account.as_str(), f.app.as_str()),
+            ("codex:user-1/acc-1", "codex-desktop")
+        );
     }
 
     #[test]
@@ -255,7 +301,10 @@ mod tests {
         ];
         let f = feed(&lines.each_ref().map(String::as_str));
         let sum = |get: fn(&Rec) -> i64| f.recs.iter().map(get).sum::<i64>();
-        assert_eq!((sum(|r| r.input), sum(|r| r.cr), sum(|r| r.out)), (100 + 50 + 30, 150, 10 + 20 + 4));
+        assert_eq!(
+            (sum(|r| r.input), sum(|r| r.cr), sum(|r| r.out)),
+            (100 + 50 + 30, 150, 10 + 20 + 4)
+        );
     }
 
     #[test]

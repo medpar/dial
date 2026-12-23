@@ -99,14 +99,19 @@ pub struct ApplyResponse {
 
 impl ApplyResponse {
     pub fn failed(message: impl Into<String>) -> ApplyResponse {
-        ApplyResponse { message: message.into(), ..ApplyResponse::default() }
+        ApplyResponse {
+            message: message.into(),
+            ..ApplyResponse::default()
+        }
     }
 }
 
 /// Whether `r` follows switches of provider `p`.
 pub fn remote_follows(r: &Remote, p: Provider) -> bool {
     r.providers.is_empty()
-        || r.providers.iter().any(|x| Provider::parse(x) == Some(p) || eq_fold(x, p.as_str()))
+        || r.providers
+            .iter()
+            .any(|x| Provider::parse(x) == Some(p) || eq_fold(x, p.as_str()))
 }
 
 fn sync_key(r: &Remote, p: Provider) -> String {
@@ -115,7 +120,8 @@ fn sync_key(r: &Remote, p: Provider) -> String {
 
 /// The part of a pushed credential every provider's branch checks.
 fn required<T>(raw: Option<&Raw>, parse: impl Fn(&Raw) -> Result<T>, what: &str) -> Result<T> {
-    raw.and_then(|r| parse(r).ok()).ok_or_else(|| anyhow!("pushed {what}"))
+    raw.and_then(|r| parse(r).ok())
+        .ok_or_else(|| anyhow!("pushed {what}"))
 }
 
 const MISMATCH: &str = "pushed credentials do not match the requested account";
@@ -123,7 +129,11 @@ const MISMATCH: &str = "pushed credentials do not match the requested account";
 impl Core {
     /// Describes this host for a remote caller (never includes secrets).
     pub fn info(&self, version: &str) -> RemoteInfo {
-        let clis = [("claude", "claude"), ("codex", "codex"), ("antigravity", "agy")];
+        let clis = [
+            ("claude", "claude"),
+            ("codex", "codex"),
+            ("antigravity", "agy"),
+        ];
         let cache = Cache::load();
         let mut profiles = Vec::new();
         for prov in PROVIDERS {
@@ -135,7 +145,8 @@ impl Core {
                     _ if !logged_in => (auth::LOGGED_OUT, String::new()),
                     Some(r) if r.is_expired_for(&fp) => (auth::EXPIRED, r.error),
                     Some(r)
-                        if r.auth_state == auth::OK || (r.error.is_empty() && !r.fetched_at.is_zero()) =>
+                        if r.auth_state == auth::OK
+                            || (r.error.is_empty() && !r.fetched_at.is_zero()) =>
                     {
                         (auth::OK, String::new())
                     }
@@ -165,7 +176,10 @@ impl Core {
             host: paths::hostname(),
             os: paths::goos().into(),
             arch: paths::goarch().into(),
-            clis: clis.iter().map(|(k, bin)| (k.to_string(), find_binary(bin).is_ok())).collect(),
+            clis: clis
+                .iter()
+                .map(|(k, bin)| (k.to_string(), find_binary(bin).is_ok()))
+                .collect(),
             profiles,
         }
     }
@@ -175,10 +189,17 @@ impl Core {
         let mut found = self.vault.find_by_key(req.provider, &req.key);
         if req.remove {
             let Some(p) = found else {
-                return ApplyResponse { ok: true, ..ApplyResponse::failed("already absent") };
+                return ApplyResponse {
+                    ok: true,
+                    ..ApplyResponse::failed("already absent")
+                };
             };
             return match self.delete_profile(&p) {
-                Ok(()) => ApplyResponse { ok: true, profile_id: p.id, ..ApplyResponse::failed("removed") },
+                Ok(()) => ApplyResponse {
+                    ok: true,
+                    profile_id: p.id,
+                    ..ApplyResponse::failed("removed")
+                },
                 Err(e) => ApplyResponse::failed(ui::error_text(&e)),
             };
         }
@@ -190,13 +211,22 @@ impl Core {
         }
         let Some(p) = found else {
             let msg = format!("no {} login for {} on this host", req.provider, req.label);
-            return ApplyResponse { missing: true, ..ApplyResponse::failed(msg) };
+            return ApplyResponse {
+                missing: true,
+                ..ApplyResponse::failed(msg)
+            };
         };
         // Only an authoritative expiry of the current token blocks activation.
         if req.activate && req.push.is_none() && !req.force {
             let fp = self.profile_token_fp(&p);
-            if Cache::load().get(&p.reference()).is_some_and(|r| r.is_expired_for(&fp)) {
-                let msg = format!("{} login for {} expired on this host", req.provider, req.label);
+            if Cache::load()
+                .get(&p.reference())
+                .is_some_and(|r| r.is_expired_for(&fp))
+            {
+                let msg = format!(
+                    "{} login for {} expired on this host",
+                    req.provider, req.label
+                );
                 return ApplyResponse {
                     missing: true,
                     expired: true,
@@ -207,29 +237,51 @@ impl Core {
         }
         if req.activate {
             if let Err(e) = self.use_profile(ctx, &p) {
-                return ApplyResponse { profile_id: p.id, ..ApplyResponse::failed(ui::error_text(&e)) };
+                return ApplyResponse {
+                    profile_id: p.id,
+                    ..ApplyResponse::failed(ui::error_text(&e))
+                };
             }
         }
-        ApplyResponse { ok: true, profile_id: p.id, ..ApplyResponse::default() }
+        ApplyResponse {
+            ok: true,
+            profile_id: p.id,
+            ..ApplyResponse::default()
+        }
     }
 
     /// Stores a pushed login. A login of another token family never replaces
     /// this host's own unless the caller is seeding.
-    fn accept_push(&self, req: &ApplyRequest, push: &Push, existing: Option<Profile>) -> Result<Profile> {
+    fn accept_push(
+        &self,
+        req: &ApplyRequest,
+        push: &Push,
+        existing: Option<Profile>,
+    ) -> Result<Profile> {
         let _lock = self.lock()?;
         let lineage = &push.profile.lineage;
-        let origin = if req.from.is_empty() { "remote".into() } else { format!("remote:{}", req.from) };
+        let origin = if req.from.is_empty() {
+            "remote".into()
+        } else {
+            format!("remote:{}", req.from)
+        };
         let foreign = existing.filter(|p| !req.seed && p.lineage != *lineage);
         let secret = &push.secret;
         let bytes = |r: &Raw| r.get().as_bytes().to_vec();
         let p = match req.provider {
             Provider::Claude => {
-                let oauth =
-                    required(secret.claude.as_ref(), |r| OAuth::parse(Some(r)), "Claude credentials are empty")?;
+                let oauth = required(
+                    secret.claude.as_ref(),
+                    |r| OAuth::parse(Some(r)),
+                    "Claude credentials are empty",
+                )?;
                 if !oauth.has_login() {
                     bail!("pushed Claude credentials are empty");
                 }
-                let cr = ClaudeCreds { oauth, account: secret.account.clone() };
+                let cr = ClaudeCreds {
+                    oauth,
+                    account: secret.account.clone(),
+                };
                 let acct = Account::parse(cr.account.as_ref());
                 if acct.key() != req.key {
                     bail!(MISMATCH);
@@ -237,10 +289,22 @@ impl Core {
                 if let Some(p) = foreign {
                     return Ok(p);
                 }
-                self.store_claude(&cr.oauth, cr.account.as_ref(), &acct, &req.label, &origin, lineage)?.0
+                self.store_claude(
+                    &cr.oauth,
+                    cr.account.as_ref(),
+                    &acct,
+                    &req.label,
+                    &origin,
+                    lineage,
+                )?
+                .0
             }
             Provider::Codex => {
-                let a = required(secret.codex.as_ref(), |r| Auth::parse(&bytes(r)), "Codex auth is empty")?;
+                let a = required(
+                    secret.codex.as_ref(),
+                    |r| Auth::parse(&bytes(r)),
+                    "Codex auth is empty",
+                )?;
                 if !a.has_login() {
                     bail!("pushed Codex auth is empty");
                 }
@@ -267,7 +331,8 @@ impl Core {
                 if let Some(p) = foreign {
                     return Ok(p);
                 }
-                self.import_antigravity(&cred, &req.label, &origin, lineage)?.0
+                self.import_antigravity(&cred, &req.label, &origin, lineage)?
+                    .0
             }
             Provider::Unknown => bail!("unknown provider"),
         };
@@ -284,7 +349,13 @@ impl Core {
     fn call_apply(&self, ctx: &Ctx, r: &Remote, req: &ApplyRequest) -> Result<ApplyResponse> {
         let body = gojson::to_compact(req)?;
         let args = ["remote-agent", "apply"];
-        let res = remote::run(ctx, r, &args, Some(body.as_bytes()), Duration::from_secs(40));
+        let res = remote::run(
+            ctx,
+            r,
+            &args,
+            Some(body.as_bytes()),
+            Duration::from_secs(40),
+        );
         // A refusal exits non-zero but still explains itself on stdout.
         let (out, err) = match res {
             Ok(out) => (out, None),
@@ -297,7 +368,13 @@ impl Core {
     }
 
     pub fn remote_info(&self, ctx: &Ctx, r: &Remote) -> Result<RemoteInfo> {
-        let out = remote::run(ctx, r, &["remote-agent", "info"], None, Duration::from_secs(20))?;
+        let out = remote::run(
+            ctx,
+            r,
+            &["remote-agent", "info"],
+            None,
+            Duration::from_secs(20),
+        )?;
         gojson::from_slice(&out).map_err(|_| anyhow!("{}: unexpected reply from dial", r.name))
     }
 
@@ -325,7 +402,11 @@ impl Core {
             Ok(resp) if resp.missing => {
                 res.missing = true;
                 res.expired = resp.expired || resp.message.contains("expired");
-                let what = if res.expired { "login expired" } else { "not yet set up" };
+                let what = if res.expired {
+                    "login expired"
+                } else {
+                    "not yet set up"
+                };
                 res.message = format!("{} {what} on {}", p.display(), r.name);
             }
             Ok(resp) if !resp.ok => res.message = resp.message,
@@ -342,9 +423,19 @@ impl Core {
     }
 
     /// Deletes an account from remote `r`.
-    pub fn remote_remove_profile(&self, ctx: &Ctx, r: &Remote, prov: Provider, key: &str) -> Result<ApplyResponse> {
-        let req =
-            ApplyRequest { provider: prov, key: key.into(), remove: true, ..ApplyRequest::default() };
+    pub fn remote_remove_profile(
+        &self,
+        ctx: &Ctx,
+        r: &Remote,
+        prov: Provider,
+        key: &str,
+    ) -> Result<ApplyResponse> {
+        let req = ApplyRequest {
+            provider: prov,
+            key: key.into(),
+            remove: true,
+            ..ApplyRequest::default()
+        };
         self.call_apply(ctx, r, &req)
     }
 
@@ -358,7 +449,9 @@ impl Core {
                 .filter(|r| r.auto && remote_follows(r, p.provider))
                 .map(|r| s.spawn(move || self.remote_use(ctx, r, p)))
                 .collect();
-            jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
+            jobs.into_iter()
+                .map(|j| j.join().unwrap_or_default())
+                .collect()
         })
     }
 
@@ -383,9 +476,17 @@ impl Core {
                 p.email
             );
         }
-        opt.emitter.status(&format!("Installing login on {}…", r.name));
-        let push = Some(Push { profile: meta, secret });
-        let req = ApplyRequest { seed: true, push, ..self.request(p, activate) };
+        opt.emitter
+            .status(&format!("Installing login on {}…", r.name));
+        let push = Some(Push {
+            profile: meta,
+            secret,
+        });
+        let req = ApplyRequest {
+            seed: true,
+            push,
+            ..self.request(p, activate)
+        };
         let resp = self.call_apply(ctx, r, &req)?;
         if resp.ok {
             if activate {
@@ -407,7 +508,12 @@ impl Core {
                 provider: p.provider.as_str().into(),
                 profile: p.id.clone(),
                 ok: true,
-                message: format!("Seeded {} ({}) to {}", p.display(), p.provider.display_name(), r.name),
+                message: format!(
+                    "Seeded {} ({}) to {}",
+                    p.display(),
+                    p.provider.display_name(),
+                    r.name
+                ),
             });
         }
         Ok(resp)
@@ -415,8 +521,25 @@ impl Core {
 
     /// Copies this host's login for `p` to `r` (same token family). Prefer
     /// [`Core::seed`] when both machines may use the account concurrently.
-    pub fn share(&self, ctx: &Ctx, r: &Remote, p: &Profile, activate: bool) -> Result<ApplyResponse> {
-        let push = Some(Push { profile: p.clone(), secret: self.export_secret(p)? });
-        self.call_apply(ctx, r, &ApplyRequest { seed: true, push, ..self.request(p, activate) })
+    pub fn share(
+        &self,
+        ctx: &Ctx,
+        r: &Remote,
+        p: &Profile,
+        activate: bool,
+    ) -> Result<ApplyResponse> {
+        let push = Some(Push {
+            profile: p.clone(),
+            secret: self.export_secret(p)?,
+        });
+        self.call_apply(
+            ctx,
+            r,
+            &ApplyRequest {
+                seed: true,
+                push,
+                ..self.request(p, activate)
+            },
+        )
     }
 }

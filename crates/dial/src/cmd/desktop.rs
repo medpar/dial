@@ -26,7 +26,11 @@ pub fn open(args: Vec<String>) -> Result<()> {
         return print_json(&outcome(&r));
     }
     r?;
-    ui::ok(&format!("Opened {} window as {}", p.provider.display_name(), ui::bold(p.display())));
+    ui::ok(&format!(
+        "Opened {} window as {}",
+        p.provider.display_name(),
+        ui::bold(p.display())
+    ));
     Ok(())
 }
 
@@ -105,7 +109,11 @@ fn status(c: &Core, o: &Opts) -> Result<()> {
         _ => ui::dim("closed"),
     };
     let title = |p, suffix: &str| ui::bold(&(provider_title(p) + suffix));
-    outln!("{} {}", title(Provider::Claude, " Desktop"), state(d.claude.installed, d.claude.running));
+    outln!(
+        "{} {}",
+        title(Provider::Claude, " Desktop"),
+        state(d.claude.installed, d.claude.running)
+    );
     for a in &d.claude.accounts {
         let tag = if a.live {
             ui::green("main window")
@@ -141,7 +149,10 @@ fn add(c: &Core, o: &Opts, emit: &Emitter) -> Result<()> {
         match Provider::parse(arg) {
             Some(Provider::Claude) => {}
             Some(p) => {
-                bail!("{} Desktop shares the CLI login; use `dial add {p}`", p.display_name())
+                bail!(
+                    "{} Desktop shares the CLI login; use `dial add {p}`",
+                    p.display_name()
+                )
             }
             None if o.pos[0] == "login" => {
                 expect = c.vault.resolve(arg, Some(Provider::Claude))?.account_id;
@@ -171,9 +182,15 @@ fn add(c: &Core, o: &Opts, emit: &Emitter) -> Result<()> {
     }
     let acct = r?;
     if emit.is_some() {
-        emit.done_ok(&format!("Saved Claude Desktop sign-in for {}", acct.label), Some(raw(&acct)));
+        emit.done_ok(
+            &format!("Saved Claude Desktop sign-in for {}", acct.label),
+            Some(raw(&acct)),
+        );
     } else {
-        ui::ok(&format!("Saved Claude Desktop login for {}", ui::bold(&acct.label)));
+        ui::ok(&format!(
+            "Saved Claude Desktop login for {}",
+            ui::bold(&acct.label)
+        ));
     }
     Ok(())
 }

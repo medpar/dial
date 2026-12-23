@@ -64,7 +64,9 @@ pub struct Instance {
 }
 
 fn user_data_arg(args: &str) -> &str {
-    let Some((_, rest)) = args.split_once("--user-data-dir=") else { return "" };
+    let Some((_, rest)) = args.split_once("--user-data-dir=") else {
+        return "";
+    };
     // Paths may contain spaces; the flag is the last argument dial passes, and
     // Chromium switches that follow always start with " --".
     rest.split(" --").next().unwrap_or(rest).trim()
@@ -90,14 +92,25 @@ impl App {
 
     /// The installed bundle.
     pub fn path(&self) -> Result<PathBuf> {
-        for root in [PathBuf::from("/Applications"), paths::home().join("Applications")] {
-            if let Some(p) = self.bundles.iter().map(|b| root.join(b)).find(|p| p.is_dir()) {
+        for root in [
+            PathBuf::from("/Applications"),
+            paths::home().join("Applications"),
+        ] {
+            if let Some(p) = self
+                .bundles
+                .iter()
+                .map(|b| root.join(b))
+                .find(|p| p.is_dir())
+            {
                 return Ok(p);
             }
         }
         let query = format!("kMDItemCFBundleIdentifier == '{}'", self.bundle_id);
         if let Ok(out) = exec::output(Command::new("mdfind").arg(query)) {
-            if let Some(l) = String::from_utf8_lossy(&out).lines().find(|l| l.ends_with(".app")) {
+            if let Some(l) = String::from_utf8_lossy(&out)
+                .lines()
+                .find(|l| l.ends_with(".app"))
+            {
                 return Ok(l.into());
             }
         }
@@ -116,7 +129,12 @@ impl App {
         } else {
             self.exec.to_string()
         };
-        Some(p.join("Contents/MacOS").join(name).to_string_lossy().into_owned())
+        Some(
+            p.join("Contents/MacOS")
+                .join(name)
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 
     fn is_default(&self, dir: &Path) -> bool {
@@ -125,7 +143,9 @@ impl App {
 
     /// Every running main process of the app.
     pub fn running_instances(&self, ps: &[Proc]) -> Vec<Instance> {
-        let Some(exe) = self.exec_path() else { return Vec::new() };
+        let Some(exe) = self.exec_path() else {
+            return Vec::new();
+        };
         self.instances_of(&exe, ps)
     }
 
@@ -134,15 +154,26 @@ impl App {
             .filter_map(|p| {
                 // Helpers live under Frameworks/, so the main executable
                 // followed by end-of-string or a space is the app itself.
-                let rest = p.args.strip_prefix(exe).filter(|r| r.is_empty() || r.starts_with(' '))?;
+                let rest = p
+                    .args
+                    .strip_prefix(exe)
+                    .filter(|r| r.is_empty() || r.starts_with(' '))?;
                 match user_data_arg(rest) {
                     // The real app is never part of an overridden (test) world.
                     "" if self.overridden() => None,
-                    "" => Some(Instance { pid: p.pid, dir: self.data_dir(), default: true }),
+                    "" => Some(Instance {
+                        pid: p.pid,
+                        dir: self.data_dir(),
+                        default: true,
+                    }),
                     ud => {
                         let dir = PathBuf::from(ud);
                         let default = same_path(&dir, &self.data_dir());
-                        Some(Instance { pid: p.pid, dir, default })
+                        Some(Instance {
+                            pid: p.pid,
+                            dir,
+                            default,
+                        })
                     }
                 }
             })
@@ -151,7 +182,11 @@ impl App {
 
     /// Main-process pids of the instance using `dir`.
     pub fn pids(&self, ps: &[Proc], dir: &Path) -> Vec<i32> {
-        self.running_instances(ps).iter().filter(|i| same_path(&i.dir, dir)).map(|i| i.pid).collect()
+        self.running_instances(ps)
+            .iter()
+            .filter(|i| same_path(&i.dir, dir))
+            .map(|i| i.pid)
+            .collect()
     }
 
     /// The main process of the instance using `dir`.
@@ -166,7 +201,11 @@ impl App {
     /// User-data dirs of every running non-default instance.
     pub fn instances(&self, ps: &[Proc]) -> Vec<PathBuf> {
         let overridden = self.overridden();
-        self.running_instances(ps).into_iter().filter(|i| overridden || !i.default).map(|i| i.dir).collect()
+        self.running_instances(ps)
+            .into_iter()
+            .filter(|i| overridden || !i.default)
+            .map(|i| i.dir)
+            .collect()
     }
 
     /// Closes the instance using `dir` and waits for it to exit.
@@ -190,7 +229,11 @@ impl App {
             }
         }
         if !exec::wait_until(timeout, Duration::from_millis(200), || !self.running(dir)) {
-            bail!("{} did not quit within {}s; close it and retry", self.name, timeout.as_secs());
+            bail!(
+                "{} did not quit within {}s; close it and retry",
+                self.name,
+                timeout.as_secs()
+            );
         }
         for k in kids {
             exec::kill(k, libc::SIGTERM);
@@ -215,7 +258,8 @@ impl App {
         }
         cmd.arg("-a").arg(self.path()?);
         if !self.is_default(dir) {
-            cmd.arg("--args").arg(format!("--user-data-dir={}", dir.display()));
+            cmd.arg("--args")
+                .arg(format!("--user-data-dir={}", dir.display()));
         }
         cmd.env_remove("ELECTRON_RUN_AS_NODE");
         let (out, res) = exec::run(&crate::ctx::Ctx::background(), &mut cmd, None);
@@ -237,8 +281,12 @@ impl App {
 }
 
 fn child_pids(pid: i32) -> Vec<i32> {
-    let out = exec::output(Command::new("pgrep").args(["-P", &pid.to_string()])).unwrap_or_default();
-    String::from_utf8_lossy(&out).split_whitespace().filter_map(|f| f.parse().ok()).collect()
+    let out =
+        exec::output(Command::new("pgrep").args(["-P", &pid.to_string()])).unwrap_or_default();
+    String::from_utf8_lossy(&out)
+        .split_whitespace()
+        .filter_map(|f| f.parse().ok())
+        .collect()
 }
 
 /// Dial.app's executable, which can activate a specific process natively (no
@@ -252,7 +300,10 @@ fn dial_app() -> Option<PathBuf> {
     let installed = "Applications/Dial.app/Contents/MacOS/Dial";
     bundled
         .into_iter()
-        .chain([Path::new("/").join(installed), paths::home().join(installed)])
+        .chain([
+            Path::new("/").join(installed),
+            paths::home().join(installed),
+        ])
         .find(|p| p.is_file())
 }
 
@@ -267,7 +318,9 @@ pub fn activate(pid: i32) -> Result<()> {
     let script = format!(
         r#"tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true"#
     );
-    Ok(exec::quiet(Command::new("osascript").args(["-e", &script]))?)
+    Ok(exec::quiet(
+        Command::new("osascript").args(["-e", &script]),
+    )?)
 }
 
 #[cfg(test)]
@@ -284,7 +337,10 @@ mod tests {
             p(3, format!("{exe}Helper --type=gpu")),
         ];
         let got = CLAUDE.instances_of(exe, &ps);
-        assert_eq!(got.iter().map(|i| (i.pid, i.default)).collect::<Vec<_>>(), [(1, true), (2, false)]);
+        assert_eq!(
+            got.iter().map(|i| (i.pid, i.default)).collect::<Vec<_>>(),
+            [(1, true), (2, false)]
+        );
         assert_eq!(got[1].dir, Path::new("/tmp/My Dir/x"));
     }
 }

@@ -18,7 +18,13 @@ fn plan_of(o: &OAuth) -> String {
 impl Core {
     /// Stores the login found in `t`, creating or updating the matching
     /// profile. Returns the profile and whether it is new.
-    pub fn import_claude(&self, ctx: &Ctx, t: &Target, label: &str, origin: &str) -> Result<(Profile, bool)> {
+    pub fn import_claude(
+        &self,
+        ctx: &Ctx,
+        t: &Target,
+        label: &str,
+        origin: &str,
+    ) -> Result<(Profile, bool)> {
         let mut o = t.read_oauth()?;
         if !o.has_login() {
             bail!("no Claude login found (add one in Dial or run `dial add claude`)");
@@ -26,7 +32,9 @@ impl Core {
         let mut id = self.identify_claude(ctx, &o, true);
         if id.key.is_empty() && o.access_expired() {
             if *t == Target::default() && !procs::claude_clis(&procs::list()).is_empty() {
-                bail!("Claude login is expired and claude is running; close that session and retry");
+                bail!(
+                    "Claude login is expired and claude is running; close that session and retry"
+                );
             }
             claude::refresh(ctx, &mut o)?;
             t.write_oauth(&o)?;
@@ -56,7 +64,10 @@ impl Core {
         let fp = token_fp(&o.refresh_token());
         let plan = plan_of(o);
         record_claude_identity(o, &key, raw_acct);
-        let creds = ClaudeCreds { oauth: o.clone(), account: raw_acct.cloned() };
+        let creds = ClaudeCreds {
+            oauth: o.clone(),
+            account: raw_acct.cloned(),
+        };
 
         if let Some(mut p) = self.vault.find_by_key(Provider::Claude, &key) {
             let cur = self.load_claude(&p).ok();
@@ -87,7 +98,10 @@ impl Core {
         let label = if label.is_empty() { &acct.email } else { label };
         let now = Some(Time::now());
         let mut p = Profile {
-            id: self.vault.unique_id(Provider::Claude, if label.is_empty() { "claude" } else { label }),
+            id: self.vault.unique_id(
+                Provider::Claude,
+                if label.is_empty() { "claude" } else { label },
+            ),
             provider: Provider::Claude,
             label: label.into(),
             email: acct.email.clone(),
@@ -122,14 +136,21 @@ impl Core {
             if acct.key() != id.key {
                 return None;
             }
-            let (p, _) = self.store_claude(&o, id.account.as_ref(), &acct, "", "import", "").ok()?;
+            let (p, _) = self
+                .store_claude(&o, id.account.as_ref(), &acct, "", "import", "")
+                .ok()?;
             return Some(self.enrich_claude(ctx, p, &o));
         };
-        let Ok(cur) = self.load_claude(&p) else { return Some(p) };
+        let Ok(cur) = self.load_claude(&p) else {
+            return Some(p);
+        };
         if cur.oauth.same_tokens(&o) || !(o.newer(Some(&cur.oauth)) || !cur.oauth.has_login()) {
             return Some(p);
         }
-        let creds = ClaudeCreds { oauth: o, account: cur.account.or(id.account) };
+        let creds = ClaudeCreds {
+            oauth: o,
+            account: cur.account.or(id.account),
+        };
         if self.save_claude(&p, &creds).is_ok() {
             note_new_login(&mut p, &token_fp(&creds.oauth.refresh_token()));
             let _ = self.vault.save(&p);
@@ -153,7 +174,10 @@ impl Core {
             }
         }
         t.write_oauth(&cr.oauth)?;
-        if !t.read_oauth().is_ok_and(|got| got.refresh_token() == cr.oauth.refresh_token()) {
+        if !t
+            .read_oauth()
+            .is_ok_and(|got| got.refresh_token() == cr.oauth.refresh_token())
+        {
             bail!("Claude credential write could not be verified");
         }
         record_claude_identity(&cr.oauth, &p.key(), cr.account.as_ref());
@@ -176,9 +200,14 @@ impl Core {
         if !p.plan.is_empty() || o.access_expired() {
             return p;
         }
-        let Ok(prof) = claude::fetch_profile(ctx, o) else { return p };
+        let Ok(prof) = claude::fetch_profile(ctx, o) else {
+            return p;
+        };
         let org = prof.organization;
-        let sub = org.organization_type.strip_prefix("claude_").unwrap_or(&org.organization_type);
+        let sub = org
+            .organization_type
+            .strip_prefix("claude_")
+            .unwrap_or(&org.organization_type);
         p.plan = claude_plan(sub, &org.rate_limit_tier);
         if p.tier.is_empty() {
             p.tier = org.rate_limit_tier;
@@ -193,7 +222,7 @@ impl Core {
 
 /// The first running claude too old to notice a login change.
 pub fn outdated_claude_cli() -> Option<procs::ClaudeCli> {
-    procs::claude_clis(&procs::list())
-        .into_iter()
-        .find(|c| !c.version.is_empty() && procs::version_less(&c.version, super::MIN_LIVE_SWAP_VERSION))
+    procs::claude_clis(&procs::list()).into_iter().find(|c| {
+        !c.version.is_empty() && procs::version_less(&c.version, super::MIN_LIVE_SWAP_VERSION)
+    })
 }

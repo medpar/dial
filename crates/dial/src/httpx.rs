@@ -112,7 +112,8 @@ fn header_map(headers: Headers) -> Result<HeaderMap> {
     for (k, v) in headers {
         m.insert(
             HeaderName::from_bytes(k.as_bytes())?,
-            HeaderValue::from_str(v).map_err(|_| anyhow!("invalid header field value for {k:?}"))?,
+            HeaderValue::from_str(v)
+                .map_err(|_| anyhow!("invalid header field value for {k:?}"))?,
         );
     }
     Ok(m)
@@ -133,14 +134,22 @@ pub fn send<B: Serialize + ?Sized>(
         .header("Accept", "application/json")
         .headers(header_map(headers)?);
     if let Some(b) = body {
-        req = req.header("Content-Type", "application/json").body(gojson::to_compact(b)?);
+        req = req
+            .header("Content-Type", "application/json")
+            .body(gojson::to_compact(b)?);
     }
     let wait = ctx.remaining().map_or(TIMEOUT, |r| r.min(TIMEOUT));
     let what = format!("{} {url:?}", title(method.as_str()));
     let (status, retry, data) = perform(ctx, req.timeout(wait), &what, 4 << 20)?;
     if !(200..300).contains(&status) {
         let (code, body) = parse_error_body(&data);
-        return Err(StatusError { status, code, body, retry_after: parse_retry_after(&retry) }.into());
+        return Err(StatusError {
+            status,
+            code,
+            body,
+            retry_after: parse_retry_after(&retry),
+        }
+        .into());
     }
     Ok(data)
 }
@@ -172,7 +181,9 @@ fn read_reply(res: reqwest::Result<Response>, limit: u64, what: &str) -> Result<
         .unwrap_or_default()
         .to_string();
     let mut data = Vec::new();
-    resp.take(limit).read_to_end(&mut data).map_err(|e| anyhow!("{what}: {e}"))?;
+    resp.take(limit)
+        .read_to_end(&mut data)
+        .map_err(|e| anyhow!("{what}: {e}"))?;
     Ok((status, retry, data))
 }
 
@@ -229,9 +240,18 @@ pub fn post<B: Serialize + ?Sized, T: DeserializeOwned>(
 /// The body of a plain GET, whatever its format.
 pub fn download(ctx: &Ctx, url: &str, timeout: Duration) -> Result<Vec<u8>> {
     let what = format!("Get {url:?}");
-    let (status, _, data) = perform(ctx, client()?.get(endpoint(url).as_ref()).timeout(timeout), &what, 4 << 20)?;
+    let (status, _, data) = perform(
+        ctx,
+        client()?.get(endpoint(url).as_ref()).timeout(timeout),
+        &what,
+        4 << 20,
+    )?;
     if status != 200 {
-        return Err(StatusError { status, ..StatusError::default() }.into());
+        return Err(StatusError {
+            status,
+            ..StatusError::default()
+        }
+        .into());
     }
     Ok(data)
 }
@@ -260,7 +280,9 @@ fn parse_error_body(data: &[u8]) -> (String, String) {
     match m.get("error") {
         Some(Value::String(e)) => code = trim(e),
         Some(Value::Object(e)) => {
-            if let Some(Value::String(c)) = e.get("code").filter(|c| c.is_string()).or(e.get("type")) {
+            if let Some(Value::String(c)) =
+                e.get("code").filter(|c| c.is_string()).or(e.get("type"))
+            {
                 code = trim(c);
             }
             if let Some(Value::String(msg)) = e.get("message") {
@@ -325,24 +347,52 @@ mod tests {
 
     fn err(status: u16, body: &str) -> StatusError {
         let (code, body) = parse_error_body(body.as_bytes());
-        StatusError { status, code, body, retry_after: 0.0 }
+        StatusError {
+            status,
+            code,
+            body,
+            retry_after: 0.0,
+        }
     }
 
     #[test]
     fn terminal_grants() {
-        assert!(err(400, r#"{"error":"invalid_grant","error_description":"Refresh token expired"}"#).is_terminal_grant());
-        assert!(err(401, r#"{"error":{"code":"refresh_token_reused","message":"used"}}"#).is_terminal_grant());
+        assert!(err(
+            400,
+            r#"{"error":"invalid_grant","error_description":"Refresh token expired"}"#
+        )
+        .is_terminal_grant());
+        assert!(err(
+            401,
+            r#"{"error":{"code":"refresh_token_reused","message":"used"}}"#
+        )
+        .is_terminal_grant());
         assert!(!err(429, r#"{"error":"invalid_grant"}"#).is_terminal_grant());
         assert!(!err(500, "oops").is_terminal_grant());
-        assert!(!err(403, r#"{"error":{"type":"forbidden","message":"nope"}}"#).is_terminal_grant());
+        assert!(
+            !err(403, r#"{"error":{"type":"forbidden","message":"nope"}}"#).is_terminal_grant()
+        );
     }
 
     #[test]
     fn messages() {
-        assert_eq!(err(400, r#"{"error":"invalid_grant","error_description":"Bad token"}"#).to_string(), "HTTP 400 (invalid_grant): Bad token");
-        assert_eq!(err(401, r#"{"error":{"type":"auth","message":"auth failed"}}"#).to_string(), "HTTP 401: auth failed");
+        assert_eq!(
+            err(
+                400,
+                r#"{"error":"invalid_grant","error_description":"Bad token"}"#
+            )
+            .to_string(),
+            "HTTP 400 (invalid_grant): Bad token"
+        );
+        assert_eq!(
+            err(401, r#"{"error":{"type":"auth","message":"auth failed"}}"#).to_string(),
+            "HTTP 401: auth failed"
+        );
         assert_eq!(err(404, "{}").to_string(), "HTTP 404");
-        assert_eq!(err(502, "bad  gateway sk-ant-abc").to_string(), "HTTP 502: bad gateway [redacted]");
+        assert_eq!(
+            err(502, "bad  gateway sk-ant-abc").to_string(),
+            "HTTP 502: bad gateway [redacted]"
+        );
         assert_eq!(parse_retry_after("30"), 30.0);
         assert_eq!(parse_retry_after("x"), 0.0);
     }

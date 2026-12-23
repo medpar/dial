@@ -4,7 +4,9 @@ use super::{print_json, Opts};
 use crate::ctx::Ctx;
 use crate::state::Config;
 use crate::time::{format_duration, Time, HOUR, MINUTE};
-use crate::tokens::{self, column, Api, Dashboard, Official, Options, Plan, RemoteCache, Session, Settings, Zone};
+use crate::tokens::{
+    self, column, Api, Dashboard, Official, Options, Plan, RemoteCache, Session, Settings, Zone,
+};
 use crate::vault::Vault;
 use crate::{gojson, outln, ui};
 use anyhow::{bail, Result};
@@ -19,7 +21,11 @@ use std::time::{Duration, Instant};
 const USAGE: &str = include_str!("tokens_usage.txt");
 
 pub fn run(mut args: Vec<String>) -> Result<()> {
-    let sub = if args.first().is_some_and(|a| !a.starts_with('-')) { args.remove(0) } else { String::new() };
+    let sub = if args.first().is_some_and(|a| !a.starts_with('-')) {
+        args.remove(0)
+    } else {
+        String::new()
+    };
     let mut opts = |valued: &[&str]| Opts::parse(std::mem::take(&mut args), valued);
     match sub.as_str() {
         "" => {
@@ -38,7 +44,9 @@ pub fn run(mut args: Vec<String>) -> Result<()> {
         "sessions" => sessions(&opts(&["days", "limit"]))?,
         "export" | "csv" => export(&opts(&["days", "from", "to"])),
         "prices" | "pricing" => prices(&opts(&[]))?,
-        "plan" | "plans" | "subscription" => plan(&opts(&["name", "price", "currency", "since", "until"]))?,
+        "plan" | "plans" | "subscription" => {
+            plan(&opts(&["name", "price", "currency", "since", "until"]))?
+        }
         "label" | "alias" => label(&opts(&[]))?,
         "assign" => assign(&opts(&[]))?,
         "settings" => settings(&opts(&["currency", "remotes"]))?,
@@ -84,11 +92,18 @@ fn dashboard(o: &Opts) -> Dashboard {
     let local = if cached {
         tokens::load_index()
     } else {
-        let opts = Options { lazy: true, ..Options::default() };
+        let opts = Options {
+            lazy: true,
+            ..Options::default()
+        };
         tokens::refresh(&Ctx::with_signals(), opts, Duration::from_secs(4)).0
     };
     let settings = Settings::load();
-    let remotes = if settings.skip_remotes { Vec::new() } else { RemoteCache::load_all() };
+    let remotes = if settings.skip_remotes {
+        Vec::new()
+    } else {
+        RemoteCache::load_all()
+    };
     tokens::build(tokens::Input {
         local: &local,
         remotes: &remotes,
@@ -113,7 +128,11 @@ fn sync(o: &Opts) -> Result<()> {
     let start = Instant::now();
     // --background is the app's periodic sync: two parser threads, and the
     // providers' APIs at most once an hour.
-    let (workers, api_age) = if o.has("background") { (2, HOUR as u64) } else { (0, 0) };
+    let (workers, api_age) = if o.has("background") {
+        (2, HOUR as u64)
+    } else {
+        (0, 0)
+    };
     say("Reading local logs");
     let live = !quiet && ui::is_tty();
     let mut shown = None;
@@ -125,13 +144,21 @@ fn sync(o: &Opts) -> Result<()> {
         if shown.replace(pct) == Some(pct) {
             return;
         }
-        let msg = format!("Reading local logs · {pct}% ({} of {} files)", p.done, p.total);
+        let msg = format!(
+            "Reading local logs · {pct}% ({} of {} files)",
+            p.done, p.total
+        );
         emit.status_with(&msg, Some(gojson::raw(&p)));
         if live {
             eprint!("\r{}   ", ui::dim(&msg));
         }
     };
-    let opts = Options { full: o.has("full"), workers, progress: Some(&mut progress), ..Options::default() };
+    let opts = Options {
+        full: o.has("full"),
+        workers,
+        progress: Some(&mut progress),
+        ..Options::default()
+    };
     let (idx, res) = tokens::refresh(&ctx, opts, Duration::from_secs(2 * MINUTE as u64));
     if live && shown.is_some() {
         eprintln!();
@@ -161,7 +188,8 @@ fn sync(o: &Opts) -> Result<()> {
     let tenths = (start.elapsed().as_secs_f64() * 10.0).round() as u64;
     let took = format_duration(Duration::from_millis(tenths * 100));
     let msg = format!("Indexed {records} records from {files} files in {took}");
-    let result = json!({"files": files, "problems": some_if_any(problems.clone()), "records": records});
+    let result =
+        json!({"files": files, "problems": some_if_any(problems.clone()), "records": records});
     if emit.is_some() {
         emit.done_ok(&msg, Some(gojson::raw(&result)));
     } else if o.json() {
@@ -207,7 +235,10 @@ impl Sum {
 }
 
 fn fact_tokens(fact: &[i64]) -> i64 {
-    fact[column::INPUT] + fact[column::CACHE_WRITE] + fact[column::CACHE_READ] + fact[column::OUTPUT]
+    fact[column::INPUT]
+        + fact[column::CACHE_WRITE]
+        + fact[column::CACHE_READ]
+        + fact[column::OUTPUT]
 }
 
 fn usd(micros: i64) -> f64 {
@@ -236,7 +267,11 @@ fn format_money(d: &Dashboard, micros: i64) -> String {
 
 /// Digits in groups of three, with cents below 100.
 fn thousands(v: f64) -> String {
-    let digits = if v.abs() >= 100.0 { format!("{:.0}", v.abs()) } else { format!("{:.2}", v.abs()) };
+    let digits = if v.abs() >= 100.0 {
+        format!("{:.0}", v.abs())
+    } else {
+        format!("{:.2}", v.abs())
+    };
     let whole = digits.find('.').unwrap_or(digits.len());
     let mut out = String::from(if v < 0.0 { "-" } else { "" });
     for (i, c) in digits.chars().enumerate() {
@@ -286,27 +321,51 @@ fn summary(o: &Opts) {
     let today = d.days - 1;
     let all = Sum::of(facts_from(&d, from));
     let last_day = Sum::of(facts_from(&d, from).filter(|f| f[column::DAY] == today));
-    let span = if from > 0 { format!("last {} days", o.get("days")) } else { "all time".into() };
+    let span = if from > 0 {
+        format!("last {} days", o.get("days"))
+    } else {
+        "all time".into()
+    };
     let row = |name: &str, tokens: &str, rest: &str| outln!("  {name:<10} {tokens}  {rest}");
 
-    let since = format!("· {span} · since {} · {} active days", d.first_day, d.totals.active_days);
+    let since = format!(
+        "· {span} · since {} · {} active days",
+        d.first_day, d.totals.active_days
+    );
     outln!("{} {}", ui::bold("Tokens"), ui::dim(&since));
     let cost = ui::pad(&(format_money(&d, all.cost) + " at API prices"), 24);
-    let counts = format!("{} requests · {} sessions", thousands(all.requests as f64), d.totals.sessions);
-    row("Total", &ui::bold(&ui::pad(&format_tokens(all.tokens), 8)), &format!("{cost}  {}", ui::dim(&counts)));
+    let counts = format!(
+        "{} requests · {} sessions",
+        thousands(all.requests as f64),
+        d.totals.sessions
+    );
+    row(
+        "Total",
+        &ui::bold(&ui::pad(&format_tokens(all.tokens), 8)),
+        &format!("{cost}  {}", ui::dim(&counts)),
+    );
     let recent = format!(
         "last hour {} · last 5h {}",
         format_tokens(d.recent.last_hour.tokens),
         format_tokens(d.recent.last_5h.tokens)
     );
     let cost = ui::pad(&format_money(&d, last_day.cost), 24);
-    row("Today", &ui::pad(&format_tokens(last_day.tokens), 8), &format!("{cost}  {}", ui::dim(&recent)));
+    row(
+        "Today",
+        &ui::pad(&format_tokens(last_day.tokens), 8),
+        &format!("{cost}  {}", ui::dim(&recent)),
+    );
     if from == 0 {
         let month = Sum::of(facts_from(&d, today - 29));
-        row("Last 30d", &ui::pad(&format_tokens(month.tokens), 8), &format_money(&d, month.cost));
+        row(
+            "Last 30d",
+            &ui::pad(&format_tokens(month.tokens), 8),
+            &format_money(&d, month.cost),
+        );
     }
     if all.tokens > 0 {
-        let hit = all.cache_read as f64 / (all.input + all.cache_write + all.cache_read) as f64 * 100.0;
+        let hit =
+            all.cache_read as f64 / (all.input + all.cache_write + all.cache_read) as f64 * 100.0;
         let mix = format!(
             "input {} · cache write {} · cache read {} ({hit:.0}% of input) · output {}",
             format_tokens(all.input),
@@ -319,7 +378,11 @@ fn summary(o: &Opts) {
     let (plans, monthly) = open_plans(&d);
     if monthly > 0.0 {
         let cost = format_money(&d, (monthly * 1e6) as i64);
-        outln!("  {:<10} {}", "Plans", ui::dim(&format!("{cost}/month across {plans} plans")));
+        outln!(
+            "  {:<10} {}",
+            "Plans",
+            ui::dim(&format!("{cost}/month across {plans} plans"))
+        );
     }
     outln!();
     print_breakdown(&d, "PROVIDER", column::PLATFORM, from, 10);
@@ -330,10 +393,17 @@ fn summary(o: &Opts) {
         print_breakdown(&d, "MACHINE", column::MACHINE, from, 6);
     }
     for s in d.sources.iter().filter(|s| !s.error.is_empty()) {
-        ui::warn(&format!("{} ({}): {} files unreadable — {}", s.name, s.machine, s.errors, s.error));
+        ui::warn(&format!(
+            "{} ({}): {} files unreadable — {}",
+            s.name, s.machine, s.errors, s.error
+        ));
     }
     for r in d.remotes.iter().filter(|r| !r.ok && !r.disabled) {
-        let msg = if r.synced.is_zero() { "never pulled — run `dial tokens sync`" } else { &r.message };
+        let msg = if r.synced.is_zero() {
+            "never pulled — run `dial tokens sync`"
+        } else {
+            &r.message
+        };
         ui::warn(&format!("remote {}: {msg}", r.name));
     }
     d.warnings.iter().for_each(|w| ui::warn(w));
@@ -341,10 +411,17 @@ fn summary(o: &Opts) {
 
 /// How many plans are open, and what they cost per month in USD.
 fn open_plans(d: &Dashboard) -> (usize, f64) {
-    d.subscriptions.iter().filter(|s| s.until.is_empty() || s.until >= d.today).fold((0, 0.0), |(n, total), s| {
-        let rate = if s.currency == "EUR" && d.usd_per_eur > 0.0 { d.usd_per_eur } else { 1.0 };
-        (n + 1, total + s.price * rate)
-    })
+    d.subscriptions
+        .iter()
+        .filter(|s| s.until.is_empty() || s.until >= d.today)
+        .fold((0, 0.0), |(n, total), s| {
+            let rate = if s.currency == "EUR" && d.usd_per_eur > 0.0 {
+                d.usd_per_eur
+            } else {
+                1.0
+            };
+            (n + 1, total + s.price * rate)
+        })
 }
 
 /// Usage by one dimension, the largest first.
@@ -362,10 +439,17 @@ fn sums_by(d: &Dashboard, column: usize, from: i64) -> Vec<(i64, Sum)> {
 fn print_breakdown(d: &Dashboard, title: &str, column: usize, from: i64, limit: i64) {
     let list = sums_by(d, column, from);
     let total: i64 = list.iter().map(|(_, sum)| sum.tokens).sum();
-    let shown = usize::try_from(limit).ok().filter(|n| *n > 0).unwrap_or(list.len());
+    let shown = usize::try_from(limit)
+        .ok()
+        .filter(|n| *n > 0)
+        .unwrap_or(list.len());
     outln!("{}", ui::dim(&format!("BY {title}")));
     for (i, sum) in list.iter().take(shown) {
-        let pct = if total > 0 { sum.tokens as f64 / total as f64 * 100.0 } else { 0.0 };
+        let pct = if total > 0 {
+            sum.tokens as f64 / total as f64 * 100.0
+        } else {
+            0.0
+        };
         outln!(
             "  {} {} {} {}  {}",
             ui::pad(dimension_name(d, column, *i), 34),
@@ -402,7 +486,9 @@ fn breakdown(kind: &str, o: &Opts) -> Result<()> {
             "input": s.input, "cache_write": s.cache_write, "cache_read": s.cache_read, "output": s.output,
         })
     };
-    print_json(&some_if_any(sums_by(&d, column, from).into_iter().map(row).collect()))
+    print_json(&some_if_any(
+        sums_by(&d, column, from).into_iter().map(row).collect(),
+    ))
 }
 
 fn daily(o: &Opts) -> Result<()> {
@@ -419,18 +505,27 @@ fn daily(o: &Opts) -> Result<()> {
             sum.add(f);
         }
     }
-    let days = days.iter().zip(start..).map(|(sum, i)| (day_label(&d, i), sum));
+    let days = days
+        .iter()
+        .zip(start..)
+        .map(|(sum, i)| (day_label(&d, i), sum));
     if o.json() {
-        let row = |(day, s): (String, &Sum)| {
-            json!({"day": day, "tokens": s.tokens, "cost_usd": usd(s.cost), "requests": s.requests})
-        };
+        let row = |(day, s): (String, &Sum)| json!({"day": day, "tokens": s.tokens, "cost_usd": usd(s.cost), "requests": s.requests});
         return print_json(&days.map(row).collect::<Vec<_>>());
     }
     let peak = days.clone().map(|(_, s)| s.tokens).max().unwrap_or(0);
     for (day, s) in days {
-        let pct = if peak > 0 { s.tokens as f64 / peak as f64 * 100.0 } else { 0.0 };
+        let pct = if peak > 0 {
+            s.tokens as f64 / peak as f64 * 100.0
+        } else {
+            0.0
+        };
         let tokens = ui::pad(&format_tokens(s.tokens), 8);
-        outln!("  {day} {tokens} {} {}", ui::bar(pct, 24), format_money(&d, s.cost));
+        outln!(
+            "  {day} {tokens} {} {}",
+            ui::bar(pct, 24),
+            format_money(&d, s.cost)
+        );
     }
     Ok(())
 }
@@ -460,7 +555,10 @@ fn sessions(o: &Opts) -> Result<()> {
             ui::pad(&format_money(&d, s.cost_micros), 10),
             ui::pad(&format_tokens(s.tokens), 8),
             ui::pad(title, 50),
-            ui::dim(&format!("{model} · {}", tokens::day_string(zone.day(s.end))))
+            ui::dim(&format!(
+                "{model} · {}",
+                tokens::day_string(zone.day(s.end))
+            ))
         );
     }
     Ok(())
@@ -468,9 +566,22 @@ fn sessions(o: &Opts) -> Result<()> {
 
 fn export(o: &Opts) {
     const HEADER: [&str; 16] = [
-        "day", "provider", "app", "machine", "account", "model", "project", "requests", "input_tokens",
-        "cache_write_tokens", "cache_read_tokens", "output_tokens", "reasoning_tokens", "total_tokens",
-        "api_equivalent_usd", "estimated",
+        "day",
+        "provider",
+        "app",
+        "machine",
+        "account",
+        "model",
+        "project",
+        "requests",
+        "input_tokens",
+        "cache_write_tokens",
+        "cache_read_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "total_tokens",
+        "api_equivalent_usd",
+        "estimated",
     ];
     let d = dashboard(o);
     let (from, to) = (o.get("from"), o.get("to"));
@@ -518,17 +629,32 @@ fn prices(o: &Opts) -> Result<()> {
         if p.vendor != vendor {
             vendor = &p.vendor;
             let columns = "(USD per million tokens: input / cache write / cache read / output)";
-            outln!("{}", ui::dim(&format!("{}  {columns}", vendor.to_uppercase())));
+            outln!(
+                "{}",
+                ui::dim(&format!("{}  {columns}", vendor.to_uppercase()))
+            );
         }
         let note = match p {
             p if p.custom => ui::yellow(" custom"),
             p if p.legacy => ui::dim(" legacy"),
             _ => String::new(),
         };
-        outln!("  {:<26} {:7.3} / {:7.3} / {:7.3} / {:7.3}{note}", p.id, p.input, p.cw5, p.cr, p.output);
+        outln!(
+            "  {:<26} {:7.3} / {:7.3} / {:7.3} / {:7.3}{note}",
+            p.id,
+            p.input,
+            p.cw5,
+            p.cr,
+            p.output
+        );
     }
     let hint = r#"{"gpt-reserve": {"input": 2, "output": 10, "cache_read": 0.2}}"#;
-    outln!("{}", ui::dim(&format!("\nOverride any price in ~/.dial/tokens/pricing.json, e.g. {hint}")));
+    outln!(
+        "{}",
+        ui::dim(&format!(
+            "\nOverride any price in ~/.dial/tokens/pricing.json, e.g. {hint}"
+        ))
+    );
     Ok(())
 }
 
@@ -568,7 +694,10 @@ fn plan(o: &Opts) -> Result<()> {
     let Some(account) = o.pos.first() else {
         let catalog = tokens::plan_catalog();
         if o.json() {
-            return print_json(&Plans { accounts: settings.accounts, catalog });
+            return print_json(&Plans {
+                accounts: settings.accounts,
+                catalog,
+            });
         }
         for p in catalog {
             outln!("  {:<30} {:8.2} {}/month", p.name, p.price, p.currency);
@@ -581,7 +710,12 @@ fn plan(o: &Opts) -> Result<()> {
         a.plans.clear();
         a.no_plan = !o.has("reset");
     } else {
-        let price = o.get("price").replace(',', ".").parse::<f64>().ok().filter(|p| p.is_finite());
+        let price = o
+            .get("price")
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|p| p.is_finite());
         let (Some(price), name @ [_, ..]) = (price, o.get("name").as_bytes()) else {
             bail!("usage: dial tokens plan <account> --name \"Claude Max 5x\" --price 100 [--currency USD] [--since YYYY-MM-DD] [--until YYYY-MM-DD]");
         };
@@ -605,20 +739,35 @@ fn plan(o: &Opts) -> Result<()> {
         settings.accounts.insert(key.clone(), a);
     }
     settings.save()?;
-    done(o, json!({"ok": true, "account": key}), &format!("Saved plan for {key}"))
+    done(
+        o,
+        json!({"ok": true, "account": key}),
+        &format!("Saved plan for {key}"),
+    )
 }
 
 fn label(o: &Opts) -> Result<()> {
-    let [account, words @ ..] = &o.pos[..] else { bail!("usage: dial tokens label <account> <label>") };
+    let [account, words @ ..] = &o.pos[..] else {
+        bail!("usage: dial tokens label <account> <label>")
+    };
     if words.is_empty() {
         bail!("usage: dial tokens label <account> <label>");
     }
     let key = account_key(account)?;
     let label = words.join(" ");
     let mut settings = Settings::load();
-    settings.accounts.entry(key.clone()).or_default().label.clone_from(&label);
+    settings
+        .accounts
+        .entry(key.clone())
+        .or_default()
+        .label
+        .clone_from(&label);
     settings.save()?;
-    done(o, json!({"ok": true, "account": key}), &format!("Labelled {key} as {label}"))
+    done(
+        o,
+        json!({"ok": true, "account": key}),
+        &format!("Labelled {key} as {label}"),
+    )
 }
 
 /// Sets the account that unattributed usage of a platform counts towards.
@@ -655,7 +804,10 @@ fn settings(o: &Opts) -> Result<()> {
     }
 
     let mut s = Settings::load();
-    let (currency, remotes) = (o.get("currency").to_uppercase(), o.get("remotes").to_lowercase());
+    let (currency, remotes) = (
+        o.get("currency").to_uppercase(),
+        o.get("remotes").to_lowercase(),
+    );
     let changed = !currency.is_empty() || !remotes.is_empty();
     if !currency.is_empty() {
         if !matches!(currency.as_str(), "USD" | "EUR") {
@@ -677,7 +829,10 @@ fn settings(o: &Opts) -> Result<()> {
         accounts: s.accounts,
         assign: Some(s.assign).filter(|a| !a.is_empty()),
         catalog: tokens::plan_catalog(),
-        connections: Api::ALL.into_iter().map(|api| (api.id(), tokens::admin_key(api).is_some())).collect(),
+        connections: Api::ALL
+            .into_iter()
+            .map(|api| (api.id(), tokens::admin_key(api).is_some()))
+            .collect(),
         currency: s.currency,
         imports: import_summaries(),
         skip_remotes: s.skip_remotes,
@@ -771,7 +926,9 @@ fn connect(o: &Opts) -> Result<()> {
 }
 
 fn disconnect(o: &Opts) -> Result<()> {
-    let Some(provider) = o.pos.first() else { bail!("usage: dial tokens disconnect anthropic|openai") };
+    let Some(provider) = o.pos.first() else {
+        bail!("usage: dial tokens disconnect anthropic|openai")
+    };
     let api = api_arg(provider)?;
     tokens::remove_admin_key(api)?;
     done(o, json!({"ok": true}), &format!("Disconnected {api}"))
@@ -779,7 +936,9 @@ fn disconnect(o: &Opts) -> Result<()> {
 
 fn import(o: &Opts) -> Result<()> {
     let Some(file) = o.pos.first() else {
-        bail!("usage: dial tokens import-csv <spend-report.csv> [--from YYYY-MM-DD --to YYYY-MM-DD]");
+        bail!(
+            "usage: dial tokens import-csv <spend-report.csv> [--from YYYY-MM-DD --to YYYY-MM-DD]"
+        );
     };
     let report = tokens::import(Path::new(file), o.get("from"), o.get("to"))?;
     if o.json() {
@@ -827,7 +986,13 @@ mod tests {
         ] {
             assert_eq!(thousands(v), want, "{v}");
         }
-        for (n, want) in [(999, "999"), (1500, "1.5K"), (2_340_000, "2.3M"), (7_123_000_000, "7.12B"), (2_000_000_000_000, "2.00T")] {
+        for (n, want) in [
+            (999, "999"),
+            (1500, "1.5K"),
+            (2_340_000, "2.3M"),
+            (7_123_000_000, "7.12B"),
+            (2_000_000_000_000, "2.00T"),
+        ] {
             assert_eq!(format_tokens(n), want);
         }
     }

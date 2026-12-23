@@ -4,13 +4,15 @@
 /// Splits a document into rows. Rows may differ in length; empty lines are
 /// skipped.
 pub fn read(text: &str) -> Vec<Vec<String>> {
-    let mut lines = text.split_inclusive('\n').map(|line| match line.strip_suffix("\r\n") {
-        Some(body) => (body, "\n"),
-        None => match line.strip_suffix('\n') {
+    let mut lines = text
+        .split_inclusive('\n')
+        .map(|line| match line.strip_suffix("\r\n") {
             Some(body) => (body, "\n"),
-            None => (line.strip_suffix('\r').unwrap_or(line), ""),
-        },
-    });
+            None => match line.strip_suffix('\n') {
+                Some(body) => (body, "\n"),
+                None => (line.strip_suffix('\r').unwrap_or(line), ""),
+            },
+        });
     let mut rows = Vec::new();
     while let Some((mut line, mut end)) = lines.next() {
         if line.is_empty() {
@@ -98,8 +100,14 @@ mod tests {
         for (text, want) in [
             ("a,b\r\n\r\n1,\n", vec![vec!["a", "b"], vec!["1", ""]]),
             ("\"x, \"\"y\"\"\",z", vec![vec!["x, \"y\"", "z"]]),
-            ("\"two\r\nlines\",b\nc", vec![vec!["two\nlines", "b"], vec!["c"]]),
-            ("a \"quoted\" word,\"b\"ad\"\n", vec![vec!["a \"quoted\" word", "b\"ad"]]),
+            (
+                "\"two\r\nlines\",b\nc",
+                vec![vec!["two\nlines", "b"], vec!["c"]],
+            ),
+            (
+                "a \"quoted\" word,\"b\"ad\"\n",
+                vec![vec!["a \"quoted\" word", "b\"ad"]],
+            ),
             ("\"open\nend\n", vec![vec!["open\nend\n"]]),
             ("a\r", vec![vec!["a"]]),
             ("", vec![]),
@@ -111,7 +119,13 @@ mod tests {
     #[test]
     fn writing() {
         let mut out = String::new();
-        write_row(&mut out, &["a", "", "b,c", "say \"hi\"", " lead", "two\nlines", r"\."]);
-        assert_eq!(out, "a,,\"b,c\",\"say \"\"hi\"\"\",\" lead\",\"two\nlines\",\"\\.\"\n");
+        write_row(
+            &mut out,
+            &["a", "", "b,c", "say \"hi\"", " lead", "two\nlines", r"\."],
+        );
+        assert_eq!(
+            out,
+            "a,,\"b,c\",\"say \"\"hi\"\"\",\" lead\",\"two\nlines\",\"\\.\"\n"
+        );
     }
 }

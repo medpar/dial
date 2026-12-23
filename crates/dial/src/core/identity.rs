@@ -68,7 +68,10 @@ fn load_cache() -> IdCache {
 }
 
 pub(super) fn record_claude_identity(o: &OAuth, key: &str, acct: Option<&Raw>) {
-    let fps = [("r:", token_fp(&o.refresh_token())), ("a:", token_fp(&o.access_token()))];
+    let fps = [
+        ("r:", token_fp(&o.refresh_token())),
+        ("a:", token_fp(&o.access_token())),
+    ];
     if key.is_empty() || fps.iter().all(|(_, fp)| fp.is_empty()) {
         return;
     }
@@ -85,7 +88,11 @@ pub(super) fn record_claude_identity(o: &OAuth, key: &str, acct: Option<&Raw>) {
         cache.insert(format!("{prefix}{fp}"), entry.clone());
     }
     cache.retain(|_, e| {
-        let ts = if e.cached_at == 0 { e.until } else { e.cached_at };
+        let ts = if e.cached_at == 0 {
+            e.until
+        } else {
+            e.cached_at
+        };
         ts <= 0 || ts >= now - RETENTION_MS
     });
     let _ = fsutil::write_json(&cache_path(), &cache, 0o600);
@@ -98,9 +105,13 @@ fn cached_identity(refresh_fp: &str, access_fp: &str) -> Option<Entry> {
         if fp.is_empty() {
             return None;
         }
-        cache.remove(&format!("{prefix}{fp}")).filter(|e| !e.key.is_empty())
+        cache
+            .remove(&format!("{prefix}{fp}"))
+            .filter(|e| !e.key.is_empty())
     };
-    take("r:", refresh_fp).or_else(|| take("a:", access_fp)).or_else(|| take("", access_fp))
+    take("r:", refresh_fp)
+        .or_else(|| take("a:", access_fp))
+        .or_else(|| take("", access_fp))
 }
 
 /// The exact state of a provider's live CLI credential store.
@@ -124,19 +135,37 @@ pub struct LiveProbe {
 
 impl LiveProbe {
     fn state(state: &'static str) -> LiveProbe {
-        LiveProbe { state, ..LiveProbe::default() }
+        LiveProbe {
+            state,
+            ..LiveProbe::default()
+        }
     }
     fn env(var: &str) -> LiveProbe {
-        LiveProbe { env_var: var.into(), ..LiveProbe::state("env") }
+        LiveProbe {
+            env_var: var.into(),
+            ..LiveProbe::state("env")
+        }
     }
     fn error(e: &anyhow::Error) -> LiveProbe {
-        LiveProbe { error: ui::error_text(e), ..LiveProbe::state("error") }
+        LiveProbe {
+            error: ui::error_text(e),
+            ..LiveProbe::state("error")
+        }
     }
     /// A login with a known key: active when stored, unsaved otherwise.
     fn login(key: String, profile: Option<Profile>, live_email: String) -> LiveProbe {
         match profile {
-            Some(p) => LiveProbe { profile_id: p.id, key, email: p.email, ..LiveProbe::state("active") },
-            None => LiveProbe { key, email: live_email, ..LiveProbe::state("unsaved") },
+            Some(p) => LiveProbe {
+                profile_id: p.id,
+                key,
+                email: p.email,
+                ..LiveProbe::state("active")
+            },
+            None => LiveProbe {
+                key,
+                email: live_email,
+                ..LiveProbe::state("unsaved")
+            },
         }
     }
 }
@@ -150,11 +179,17 @@ impl Core {
         }
         let (refresh, access) = (o.refresh_token(), o.access_token());
         let (refresh_fp, access_fp) = (token_fp(&refresh), token_fp(&access));
-        let known = |p: Profile, account| Identity { key: p.key(), profile: Some(p), account };
+        let known = |p: Profile, account| Identity {
+            key: p.key(),
+            profile: Some(p),
+            account,
+        };
 
         let list = self.vault.list_or_empty(Provider::Claude);
         for p in &list {
-            let Ok(cr) = self.load_claude(p) else { continue };
+            let Ok(cr) = self.load_claude(p) else {
+                continue;
+            };
             if cr.oauth.has_login()
                 && (cr.oauth.refresh_token() == refresh
                     || (!access.is_empty() && cr.oauth.access_token() == access))
@@ -215,20 +250,30 @@ impl Core {
             return;
         }
         let Ok(_lock) = self.lock() else { return };
-        let Some(mut o) = self.unidentified_expired_login(ctx, &t) else { return };
+        let Some(mut o) = self.unidentified_expired_login(ctx, &t) else {
+            return;
+        };
         let before = o.refresh_token();
         if claude::refresh(ctx, &mut o).is_err() {
             return;
         }
         // Only write back if the live store wasn't changed while refreshing.
-        if t.read_oauth().is_ok_and(|cur| cur.refresh_token() == before) && t.write_oauth(&o).is_err() {
+        if t.read_oauth()
+            .is_ok_and(|cur| cur.refresh_token() == before)
+            && t.write_oauth(&o).is_err()
+        {
             return;
         }
         self.sync_back_claude(ctx, &t);
     }
 
     /// Reads target `t`'s login and identifies it.
-    pub(super) fn live_claude(&self, ctx: &Ctx, t: &Target, network: bool) -> Result<(OAuth, Identity)> {
+    pub(super) fn live_claude(
+        &self,
+        ctx: &Ctx,
+        t: &Target,
+        network: bool,
+    ) -> Result<(OAuth, Identity)> {
         let o = t.read_oauth()?;
         let id = self.identify_claude(ctx, &o, network);
         Ok((o, id))
@@ -236,7 +281,8 @@ impl Core {
 
     /// The account key of the Claude login in target `t` (no network).
     pub fn live_key_for(&self, t: &Target) -> String {
-        self.live_claude(&Ctx::background(), t, false).map_or_else(|_| String::new(), |(_, id)| id.key)
+        self.live_claude(&Ctx::background(), t, false)
+            .map_or_else(|_| String::new(), |(_, id)| id.key)
     }
 
     /// Inspects the live CLI credential store without mutating it.
@@ -254,9 +300,11 @@ impl Core {
             Err(e) => LiveProbe::error(&e),
             Ok((o, _)) if !o.has_login() => LiveProbe::state("signed_out"),
             Ok((_, id)) if id.key.is_empty() => LiveProbe::state("unidentified"),
-            Ok((_, id)) => {
-                LiveProbe::login(id.key, id.profile, Account::parse(id.account.as_ref()).email)
-            }
+            Ok((_, id)) => LiveProbe::login(
+                id.key,
+                id.profile,
+                Account::parse(id.account.as_ref()).email,
+            ),
         }
     }
 
@@ -273,7 +321,10 @@ impl Core {
         }
         let id = a.identity();
         if id.user_id.is_empty() || id.account_id.is_empty() {
-            return LiveProbe { email: id.email, ..LiveProbe::state("unidentified") };
+            return LiveProbe {
+                email: id.email,
+                ..LiveProbe::state("unidentified")
+            };
         }
         let key = id.key();
         let profile = self.vault.find_by_key(Provider::Codex, &key);

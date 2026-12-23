@@ -43,10 +43,18 @@ pub fn record_switch(provider: &str, key: &str, at: Time) {
     }
     let _writing = lock();
     seed();
-    if read().iter().rfind(|e| e.target == provider).is_some_and(|last| last.key == key) {
+    if read()
+        .iter()
+        .rfind(|e| e.target == provider)
+        .is_some_and(|last| last.key == key)
+    {
         return;
     }
-    let entry = TimelineEntry { at: at.utc(), target: provider.into(), key: key.into() };
+    let entry = TimelineEntry {
+        at: at.utc(),
+        target: provider.into(),
+        key: key.into(),
+    };
     let _ = append(&[entry], OpenOptions::new().create(true).append(true));
 }
 
@@ -59,7 +67,11 @@ pub fn timeline() -> Vec<TimelineEntry> {
 }
 
 fn append(entries: &[TimelineEntry], how: &mut OpenOptions) -> io::Result<()> {
-    let text: String = entries.iter().filter_map(|e| gojson::to_compact(e).ok()).map(|line| line + "\n").collect();
+    let text: String = entries
+        .iter()
+        .filter_map(|e| gojson::to_compact(e).ok())
+        .map(|line| line + "\n")
+        .collect();
     fsutil::mkdir_all(&dir(), 0o700).map_err(io::Error::other)?;
     how.mode(0o600).open(path())?.write_all(text.as_bytes())
 }
@@ -96,7 +108,11 @@ fn seed() {
     let mut entries: Vec<TimelineEntry> = switches
         .chain(active)
         .filter_map(|(at, target, id)| {
-            Some(TimelineEntry { at, target: target.clone(), key: account_key(&vault, target, id)? })
+            Some(TimelineEntry {
+                at,
+                target: target.clone(),
+                key: account_key(&vault, target, id)?,
+            })
         })
         .collect();
     entries.sort_by_key(|e| e.at);
@@ -108,7 +124,10 @@ fn seed() {
 fn account_key(vault: &Vault, target: &str, id: &str) -> Option<String> {
     let provider = match target {
         "claude-desktop" if looks_uuid(id) => {
-            let stored = vault.list_or_empty(Provider::Claude).into_iter().find(|p| p.account_id == id);
+            let stored = vault
+                .list_or_empty(Provider::Claude)
+                .into_iter()
+                .find(|p| p.account_id == id);
             return Some(stored.map_or_else(|| format!("claude:{id}/"), |p| p.key()));
         }
         "claude-desktop" => Provider::Claude,

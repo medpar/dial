@@ -22,7 +22,13 @@ pub struct PathError {
 
 impl fmt::Display for PathError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}: {}", self.op, self.path.display(), errno_text(&self.err))
+        write!(
+            f,
+            "{} {}: {}",
+            self.op,
+            self.path.display(),
+            errno_text(&self.err)
+        )
     }
 }
 
@@ -45,15 +51,24 @@ pub trait PathContext<T> {
 
 impl<T> PathContext<T> for io::Result<T> {
     fn at(self, op: &'static str, path: &Path) -> Result<T> {
-        self.map_err(|err| PathError { op, path: path.to_path_buf(), err }.into())
+        self.map_err(|err| {
+            PathError {
+                op,
+                path: path.to_path_buf(),
+                err,
+            }
+            .into()
+        })
     }
 }
 
 /// Reports whether an error means "no such file".
 pub fn not_found(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
-        c.downcast_ref::<PathError>().is_some_and(|p| p.err.kind() == io::ErrorKind::NotFound)
-            || c.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
+        c.downcast_ref::<PathError>()
+            .is_some_and(|p| p.err.kind() == io::ErrorKind::NotFound)
+            || c.downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
     })
 }
 
@@ -65,7 +80,11 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn mkdir_all(path: &Path, mode: u32) -> Result<()> {
-    DirBuilder::new().recursive(true).mode(mode).create(path).at("mkdir", path)
+    DirBuilder::new()
+        .recursive(true)
+        .mode(mode)
+        .create(path)
+        .at("mkdir", path)
 }
 
 /// Six or more characters that are unique to this process and moment.
@@ -78,7 +97,10 @@ pub fn unique_suffix() -> String {
 }
 
 pub fn random(buf: &mut [u8]) {
-    if File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).is_err() {
+    if File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(buf))
+        .is_err()
+    {
         let t = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
@@ -114,7 +136,10 @@ impl Drop for TempFile {
 /// a half-written credential behind. When path is a symlink the link itself is
 /// replaced by a regular file.
 pub fn write_atomic(path: &Path, data: &[u8], perm: u32) -> Result<()> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     mkdir_all(dir, 0o700)?;
     let mut name = OsString::from(".");
     name.push(path.file_name().unwrap_or_default());
@@ -126,7 +151,8 @@ pub fn write_atomic(path: &Path, data: &[u8], perm: u32) -> Result<()> {
         .mode(0o600)
         .open(&tmp.0)
         .at("open", &tmp.0)?;
-    f.set_permissions(fs::Permissions::from_mode(perm)).at("chmod", &tmp.0)?;
+    f.set_permissions(fs::Permissions::from_mode(perm))
+        .at("chmod", &tmp.0)?;
     f.write_all(data).at("write", &tmp.0)?;
     f.sync_all().at("sync", &tmp.0)?;
     drop(f);
@@ -217,17 +243,21 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         .mode(0o600)
         .open(path)
         .at("open", path)?;
-    f.write_all(data).with_context(|| format!("write {}", path.display()))
+    f.write_all(data)
+        .with_context(|| format!("write {}", path.display()))
 }
 
 /// Whether `name` matches a shell pattern of `*`, `?` and `[a-z]` classes.
 fn matches_pattern(pat: &[char], name: &[char]) -> bool {
-    let Some((&p, rest)) = pat.split_first() else { return name.is_empty() };
+    let Some((&p, rest)) = pat.split_first() else {
+        return name.is_empty();
+    };
     match p {
         '*' => (0..=name.len()).any(|i| matches_pattern(rest, &name[i..])),
         '?' => !name.is_empty() && matches_pattern(rest, &name[1..]),
         '[' => {
-            let (Some(&c), Some(end)) = (name.first(), rest.iter().skip(1).position(|&x| x == ']')) else {
+            let (Some(&c), Some(end)) = (name.first(), rest.iter().skip(1).position(|&x| x == ']'))
+            else {
                 return false;
             };
             let (class, rest) = (&rest[..end + 1], &rest[end + 2..]);
@@ -262,7 +292,11 @@ pub fn glob(pattern: &Path) -> Vec<PathBuf> {
     for part in pattern.components() {
         let text = part.as_os_str().to_string_lossy();
         if !text.contains(['*', '?', '[']) {
-            found = found.into_iter().map(|p| p.join(part)).filter(|p| lexists(p)).collect();
+            found = found
+                .into_iter()
+                .map(|p| p.join(part))
+                .filter(|p| lexists(p))
+                .collect();
             continue;
         }
         let pat: Vec<char> = text.chars().collect();
@@ -283,12 +317,27 @@ mod tests {
     #[test]
     fn patterns() {
         let m = |p: &str, n: &str| {
-            matches_pattern(&p.chars().collect::<Vec<_>>(), &n.chars().collect::<Vec<_>>())
+            matches_pattern(
+                &p.chars().collect::<Vec<_>>(),
+                &n.chars().collect::<Vec<_>>(),
+            )
         };
-        for (p, n) in [("*.conf", "a.conf"), ("a?c", "abc"), ("[a-c]x", "bx"), ("[^a]x", "bx"), ("*", "")] {
+        for (p, n) in [
+            ("*.conf", "a.conf"),
+            ("a?c", "abc"),
+            ("[a-c]x", "bx"),
+            ("[^a]x", "bx"),
+            ("*", ""),
+        ] {
             assert!(m(p, n), "{p} {n}");
         }
-        for (p, n) in [("*.conf", "a.cfg"), ("a?c", "ac"), ("[a-c]x", "dx"), ("[^a]x", "ax"), ("[a", "a")] {
+        for (p, n) in [
+            ("*.conf", "a.cfg"),
+            ("a?c", "ac"),
+            ("[a-c]x", "dx"),
+            ("[^a]x", "ax"),
+            ("[a", "a"),
+        ] {
             assert!(!m(p, n), "{p} {n}");
         }
     }
@@ -300,12 +349,18 @@ mod tests {
         write_atomic(&f, b"1", 0o600).unwrap();
         write_atomic(&f, b"22", 0o644).unwrap();
         assert_eq!(read(&f).unwrap(), b"22");
-        assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(
+            fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
         assert_eq!(read_dir(&dir.join("sub")).len(), 1);
         assert_eq!(glob(&dir.join("s*/*.json")), [f]);
         let err = read(&dir.join("nope")).unwrap_err();
         assert!(not_found(&err));
-        assert!(err.to_string().ends_with("nope: no such file or directory"), "{err}");
+        assert!(
+            err.to_string().ends_with("nope: no such file or directory"),
+            "{err}"
+        );
         remove_all(&dir).unwrap();
         remove_all(&dir).unwrap();
     }

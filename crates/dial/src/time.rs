@@ -104,8 +104,8 @@ impl Time {
     /// Seconds from `other` to `self`, fractional and signed.
     pub fn since(&self, other: &Time) -> f64 {
         let secs = self.0.timestamp() - other.0.timestamp();
-        let nanos =
-            i64::from(self.0.timestamp_subsec_nanos()) - i64::from(other.0.timestamp_subsec_nanos());
+        let nanos = i64::from(self.0.timestamp_subsec_nanos())
+            - i64::from(other.0.timestamp_subsec_nanos());
         secs as f64 + nanos as f64 / NANOS_PER_SEC as f64
     }
 
@@ -163,7 +163,11 @@ fn pad_year(s: &str, year: i32) -> String {
 
 impl Default for Time {
     fn default() -> Self {
-        Time(Utc.with_ymd_and_hms(1, 1, 1, 0, 0, 0).unwrap().fixed_offset())
+        Time(
+            Utc.with_ymd_and_hms(1, 1, 1, 0, 0, 0)
+                .unwrap()
+                .fixed_offset(),
+        )
     }
 }
 
@@ -203,7 +207,8 @@ impl Serialize for Time {
 impl<'de> Deserialize<'de> for Time {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
-        Time::parse(&s).ok_or_else(|| de::Error::custom(format!("cannot parse {s:?} as a timestamp")))
+        Time::parse(&s)
+            .ok_or_else(|| de::Error::custom(format!("cannot parse {s:?} as a timestamp")))
     }
 }
 
@@ -263,13 +268,17 @@ pub fn parse_duration(s: &str) -> Option<f64> {
     }
     let mut total = 0.0;
     while !rest.is_empty() {
-        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(rest.len());
         let (num, tail) = rest.split_at(end);
         if num.is_empty() || num == "." || num.matches('.').count() > 1 {
             return None;
         }
         let v: f64 = num.parse().ok()?;
-        let unit_end = tail.find(|c: char| c.is_ascii_digit() || c == '.').unwrap_or(tail.len());
+        let unit_end = tail
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(tail.len());
         let (unit, next) = tail.split_at(unit_end);
         let mult = match unit {
             "ns" => 1e-9,
@@ -320,7 +329,13 @@ mod tests {
         assert_eq!(format_seconds(300), "5m0s");
         assert_eq!(format_seconds(45), "45s");
         assert_eq!(format_seconds(3600), "1h0m0s");
-        for (ms, want) in [(0, "0s"), (300, "300ms"), (1200, "1.2s"), (2000, "2s"), (120_500, "2m0.5s")] {
+        for (ms, want) in [
+            (0, "0s"),
+            (300, "300ms"),
+            (1200, "1.2s"),
+            (2000, "2s"),
+            (120_500, "2m0.5s"),
+        ] {
             assert_eq!(format_duration(Duration::from_millis(ms)), want);
         }
         assert_eq!(format_duration(Duration::from_nanos(1_500)), "1.5µs");

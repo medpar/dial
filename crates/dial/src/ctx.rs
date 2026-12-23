@@ -32,24 +32,39 @@ impl Ctx {
             libc::signal(libc::SIGINT, handler);
             libc::signal(libc::SIGTERM, handler);
         }
-        Ctx { signals: true, ..Ctx::default() }
+        Ctx {
+            signals: true,
+            ..Ctx::default()
+        }
     }
 
     /// Cancelled when the returned flag is set.
     pub fn with_cancel(&self) -> (Ctx, Arc<AtomicBool>) {
         let flag = self.cancel.clone().unwrap_or_default();
-        (Ctx { cancel: Some(flag.clone()), ..self.clone() }, flag)
+        (
+            Ctx {
+                cancel: Some(flag.clone()),
+                ..self.clone()
+            },
+            flag,
+        )
     }
 
     pub fn with_timeout(&self, d: Duration) -> Ctx {
         let at = Instant::now() + d;
         let deadline = Some(self.deadline.map_or(at, |cur| cur.min(at)));
-        Ctx { deadline, ..self.clone() }
+        Ctx {
+            deadline,
+            ..self.clone()
+        }
     }
 
     pub fn cancelled(&self) -> bool {
         (self.signals && SIGNALLED.load(Ordering::SeqCst))
-            || self.cancel.as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
+            || self
+                .cancel
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::SeqCst))
     }
 
     pub fn timed_out(&self) -> bool {
@@ -65,7 +80,8 @@ impl Ctx {
     }
 
     pub fn remaining(&self) -> Option<Duration> {
-        self.deadline.map(|d| d.saturating_duration_since(Instant::now()))
+        self.deadline
+            .map(|d| d.saturating_duration_since(Instant::now()))
     }
 
     pub fn check(&self) -> Result<()> {
