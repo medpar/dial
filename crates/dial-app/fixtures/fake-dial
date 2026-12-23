@@ -207,15 +207,7 @@ def tokens():
             "output": tok // 40, "cost_micros": tok * 2 // 3,
         })
 
-    # A file that counts the calls, for numbers that grow.
-    grown = 0
-    if os.environ.get("DIAL_GROW"):
-        with open(os.environ["DIAL_GROW"], "a+") as f:
-            f.write(".")
-            grown = f.tell() * 1_150_000
-
     def win(t):
-        t += grown
         return {"tokens": t, "cost_micros": int(t * 0.7), "requests": max(t // 90000, 1)}
 
     total = {k: sum(f[c] for f in facts) for k, c in (("in", 9), ("cw", 10), ("cr", 11), ("out", 12), ("cost", 14), ("req", 8))}
