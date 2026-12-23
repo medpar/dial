@@ -113,7 +113,16 @@ impl Filler {
 
 fn entry(title: &str, action: Option<Action>, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let it = NSMenuItem::new(mtm);
-    it.setTitle(&NSString::from_str(title));
+    // Marked as English, like SwiftUI's. macOS 26 makes such menus a bit wider.
+    let english = NSString::from_str("en");
+    let marks = NSDictionary::from_slices(
+        &[unsafe { NSLanguageIdentifierAttributeName }],
+        &[&*english as &AnyObject],
+    );
+    let title = NSString::from_str(title);
+    it.setTitle(&title);
+    let title = unsafe { NSAttributedString::new_with_attributes(&title, &marks) };
+    it.setAttributedTitle(Some(&title));
     if let Some(action) = action {
         let target = Target::new(mtm);
         target.set(move |_| action());
