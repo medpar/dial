@@ -2,7 +2,7 @@ name: probe
 on:
   push:
     branches: [claude/ecstatic-pascal-xxymjm]
-    paths: [.github/workflows/probe.yml]
+    paths: [.github/workflows/probe.yml, crates/dial-app/**]
 jobs:
   probe:
     strategy:

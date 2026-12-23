@@ -73,11 +73,6 @@ define_class!(
             while menu.numberOfItems() > keep {
                 menu.removeItemAtIndex(keep);
             }
-            if top == Top::Blank {
-                let blank = NSMenuItem::new(self.mtm());
-                blank.setHidden(true);
-                menu.addItem(&blank);
-            }
             if let Some(items) = items {
                 fill(menu, items(), self.mtm());
             }
@@ -92,9 +87,6 @@ pub enum Top {
     Nothing,
     /// The title of a pull-down button, which stays.
     Title,
-    /// A hidden item. Toolbar buttons take whatever enters their empty menu
-    /// first for a title and never show it.
-    Blank,
 }
 
 #[derive(Default)]

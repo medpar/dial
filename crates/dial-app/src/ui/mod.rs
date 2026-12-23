@@ -12,6 +12,7 @@ pub mod form;
 pub mod menus;
 pub mod parts;
 pub mod popover;
+pub mod roll;
 pub mod server;
 pub mod settings;
 pub mod sheets;

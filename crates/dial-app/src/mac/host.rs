@@ -3,6 +3,7 @@
 
 use super::controls::Control;
 use super::paint::{self, Meter, TEXT_PADDING};
+use super::roll;
 use super::views::*;
 use crate::rt;
 use crate::ui::el::*;
@@ -348,7 +349,6 @@ impl Host {
                     v.setAllowsEditingTextAttributes(t.selectable);
                     v.setMaximumNumberOfLines(t.lines.unwrap_or(0) as isize);
                     v.setAttributedStringValue(&paint::attributed(t));
-                    *was = Some(t.clone());
                 }
                 if moved || changed {
                     // A point more than measured, or rounding could cut it off.
@@ -366,6 +366,14 @@ impl Host {
                         };
                     f.size.width += 2.0 * TEXT_PADDING + slack;
                     v.setFrame(f);
+                }
+                if changed {
+                    if let Some(old) = was.replace(t.clone()) {
+                        let rolls = old.rolls.zip(t.rolls).filter(|_| !reduce_motion());
+                        if let Some((a, b)) = rolls.filter(|_| old.string() != t.string()) {
+                            roll::roll(v, &old, t, b >= a);
+                        }
+                    }
                 }
             }
             (Native::Glyph(v, was), Kind::Symbol(s)) => {

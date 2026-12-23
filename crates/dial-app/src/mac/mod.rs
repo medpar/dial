@@ -9,6 +9,7 @@ mod hotkey;
 mod icon;
 mod menu;
 mod paint;
+mod roll;
 mod settings;
 mod sidebar;
 mod views;

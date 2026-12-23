@@ -136,6 +136,8 @@ pub struct Text {
     pub tracking: f64,
     /// New words blend in.
     pub soft: bool,
+    /// The number it shows: another one rolls in, up or down.
+    pub rolls: Option<i64>,
 }
 
 impl Text {
@@ -576,6 +578,7 @@ pub fn spans(spans: Vec<Span>) -> El {
         selectable: false,
         tracking: 0.0,
         soft: false,
+        rolls: None,
     })
     .into()
 }
@@ -822,6 +825,10 @@ impl El {
 
     pub fn soft(self) -> El {
         self.edit_text(|t| t.soft = true)
+    }
+
+    pub fn rolls(self, number: i64) -> El {
+        self.edit_text(|t| t.rolls = Some(number))
     }
 
     pub fn tracking(self, v: f64) -> El {

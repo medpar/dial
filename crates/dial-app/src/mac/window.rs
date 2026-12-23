@@ -95,7 +95,7 @@ impl MainWindow {
         window.setContentViewController(Some(&split));
         window.setContentSize(size);
         split.splitView().setPosition_ofDividerAtIndex(230.0, 0);
-        toolbar.follow_sidebar(&bar, &split.splitView(), &side);
+        toolbar.follow_sidebar(&split.splitView(), &side);
         window.setDelegate(Some(delegate));
         window.center();
         window.setFrameAutosaveName(&NSString::from_str("DialWindowV2"));
@@ -268,16 +268,39 @@ pub fn fit(w: &NSWindow, s: NSSize) {
 
 // The toolbar
 
+const SIDEBAR: &str = "sidebar";
 const REFRESH: &str = "refresh";
 const ADD: &str = "add";
 
 pub struct ToolState {
-    /// The sidebar's button, and the sidebar.
-    toggle: RefCell<Option<(Retained<NSToolbarItem>, Retained<NSSplitViewItem>)>>,
-    refresh: Retained<NSToolbarItem>,
-    add: Retained<NSMenuToolbarItem>,
+    toggle: Retained<ToolButton>,
+    refresh: Retained<ToolButton>,
+    items: [(&'static str, Retained<NSToolbarItem>); 3],
+    side: RefCell<Option<Retained<NSSplitViewItem>>>,
     _keep: (Retained<Target>, Retained<Filler>),
 }
+
+/// Buttons for the toolbar that don't blend with the sidebar below them.
+macro_rules! tool {
+    ($name:ident, $kind:ty, $class:literal) => {
+        define_class!(
+            #[unsafe(super($kind))]
+            #[thread_kind = MainThreadOnly]
+            #[name = $class]
+            struct $name;
+
+            impl $name {
+                #[unsafe(method(allowsVibrancy))]
+                fn vibrant(&self) -> bool {
+                    false
+                }
+            }
+        );
+    };
+}
+
+tool!(ToolButton, NSButton, "DialToolButton");
+tool!(ToolMenu, NSPopUpButton, "DialToolMenu");
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -286,6 +309,8 @@ define_class!(
     #[ivars = ToolState]
     struct Tools;
 
+    unsafe impl NSObjectProtocol for Tools {}
+
     impl Tools {
         #[unsafe(method(sidebarMoved:))]
         fn sidebar_moved(&self, _n: &NSNotification) {
@@ -293,29 +318,17 @@ define_class!(
         }
     }
 
-    unsafe impl NSObjectProtocol for Tools {}
-
     unsafe impl NSToolbarDelegate for Tools {
         #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
         fn item(
             &self,
             _t: &NSToolbar,
             id: &NSToolbarItemIdentifier,
-            _now: bool,
+            _inserted: bool,
         ) -> Option<Retained<NSToolbarItem>> {
-            self.item_for(&id.to_string())
-        }
-
-        /// Items don't gray out behind a sheet.
-        #[unsafe(method(toolbarWillAddItem:))]
-        fn will_add(&self, n: &NSNotification) {
-            let item = n
-                .userInfo()
-                .and_then(|i| i.objectForKey(&NSString::from_str("item")))
-                .and_then(|i| i.downcast::<NSToolbarItem>().ok());
-            if let Some(i) = item {
-                i.setAutovalidates(false);
-            }
+            let id = id.to_string();
+            let all = &self.ivars().items;
+            all.iter().find(|i| i.0 == id).map(|i| i.1.clone())
         }
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
@@ -331,42 +344,75 @@ define_class!(
 );
 
 fn items() -> Retained<NSArray<NSToolbarItemIdentifier>> {
-    let own = [REFRESH, ADD].map(NSString::from_str);
+    let own = [SIDEBAR, REFRESH, ADD].map(NSString::from_str);
     unsafe {
         NSArray::from_slice(&[
-            NSToolbarToggleSidebarItemIdentifier,
+            &*own[0],
             NSToolbarSidebarTrackingSeparatorItemIdentifier,
-            &own[0],
             &own[1],
+            &own[2],
         ])
     }
 }
 
-impl Tools {
-    fn item_for(&self, id: &str) -> Option<Retained<NSToolbarItem>> {
-        match id {
-            REFRESH => Some(self.ivars().refresh.clone()),
-            ADD => Some(Retained::into_super(self.ivars().add.clone())),
-            _ => None,
-        }
-    }
+/// A symbol to put on a button of the toolbar.
+fn dress(b: &NSButton, name: &str, label: &str) -> Option<Retained<NSImage>> {
+    let s = NSString::from_str;
+    b.setBezelStyle(NSBezelStyle::Toolbar);
+    b.setImagePosition(NSCellImagePosition::ImageOnly);
+    b.setAccessibilityLabel(Some(&s(label)));
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(&s(name), Some(&s(label)))
+}
 
+/// A button as an item. The box around it keeps AppKit from disabling it
+/// below a sheet, which would dim it twice.
+fn tool_item(
+    id: &str,
+    label: &str,
+    b: &NSButton,
+    width: f64,
+    frame: NSRect,
+    mtm: MainThreadMarker,
+) -> Retained<NSToolbarItem> {
+    let v = NSView::new(mtm);
+    v.setFrameSize(NSSize::new(width, 28.0));
+    let sides = [
+        v.widthAnchor().constraintEqualToConstant(width),
+        v.heightAnchor().constraintEqualToConstant(28.0),
+    ];
+    sides.iter().for_each(|c| c.setActive(true));
+    b.setFrame(frame);
+    v.addSubview(b);
+    let id = NSString::from_str(id);
+    let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), &id);
+    item.setLabel(&NSString::from_str(label));
+    item.setView(Some(&v));
+    item
+}
+
+impl Tools {
     fn new(ui: &Rc<Window>, mtm: MainThreadMarker) -> Retained<Tools> {
         let s = NSString::from_str;
-        let image = |name: &str, label: &str| {
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(&s(name), Some(&s(label)))
+        let button = || -> Retained<ToolButton> {
+            let b: Retained<ToolButton> = unsafe { msg_send![ToolButton::alloc(mtm), init] };
+            b.setButtonType(NSButtonType::MomentaryPushIn);
+            b
         };
-        let refresh = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), &s(REFRESH));
-        refresh.setLabel(&s("Refresh Usage"));
-        refresh.setToolTip(Some(&s("Refresh usage")));
-        let arrow = image("arrow.clockwise", "Refresh Usage");
+        let bounds = |x: f64, w: f64| NSRect::new(NSPoint::new(x, -6.0), NSSize::new(w, 40.0));
+
+        let toggle = button();
+        toggle.setImage(dress(&toggle, "sidebar.leading", "Sidebar").as_deref());
+        // To whatever holds the sidebar, along the chain of responders.
+        unsafe { toggle.setAction(Some(sel!(toggleSidebar:))) };
+
+        let refresh = button();
+        let arrow = dress(&refresh, "arrow.clockwise", "Refresh Usage");
         if let Some(i) = &arrow {
             // Center the whole symbol, not only the part it aligns by.
             i.setAlignmentRect(NSRect::new(NSPoint::ZERO, i.size()));
         }
         refresh.setImage(arrow.as_deref());
-        refresh.setBordered(true);
-        refresh.setAutovalidates(false);
+        refresh.setToolTip(Some(&s("Refresh usage")));
         let target = Target::new(mtm);
         let w = Rc::downgrade(ui);
         target.set(move |_| {
@@ -374,41 +420,57 @@ impl Tools {
                 w.refresh();
             }
         });
-        unsafe {
-            refresh.setTarget(Some(&target));
-            refresh.setAction(Some(sel!(fire:)));
-        }
+        target.wire(&refresh);
 
-        let add: Retained<NSMenuToolbarItem> =
-            unsafe { msg_send![NSMenuToolbarItem::alloc(mtm), initWithItemIdentifier: &*s(ADD)] };
-        add.setLabel(&s("Add"));
+        let add: Retained<ToolMenu> = unsafe {
+            msg_send![ToolMenu::alloc(mtm), initWithFrame: NSRect::ZERO, pullsDown: true]
+        };
         add.setToolTip(Some(&s("Add an account or server")));
-        add.setImage(image("plus", "Add").as_deref());
-        add.setShowsIndicator(true);
-        add.setAutovalidates(false);
-        let menu = NSMenu::new(mtm);
-        let filler = Filler::new(Top::Blank, mtm);
+        let plus = dress(&add, "plus", "Add");
+        add.addItemWithTitle(&s(""));
+        if let Some(face) = add.itemAtIndex(0) {
+            face.setImage(plus.as_deref());
+        }
+        let filler = Filler::new(Top::Title, mtm);
         let w = Rc::downgrade(ui);
         filler.set(Rc::new(move || {
             w.upgrade().map_or(vec![], |w| w.add_menu())
         }));
-        filler.attach(&menu);
-        add.setMenu(&menu);
+        if let Some(m) = add.menu() {
+            filler.attach(&m);
+        }
 
+        let items = [
+            (
+                SIDEBAR,
+                "Sidebar",
+                &**toggle as &NSButton,
+                33.5,
+                bounds(-6.5, 46.0),
+            ),
+            (
+                REFRESH,
+                "Refresh Usage",
+                &**refresh,
+                27.5,
+                bounds(-6.5, 40.0),
+            ),
+            (ADD, "Add", &***add, 48.0, bounds(-5.0, 58.0)),
+        ]
+        .map(|(id, label, b, width, frame)| (id, tool_item(id, label, b, width, frame, mtm)));
         let this = Tools::alloc(mtm).set_ivars(ToolState {
-            toggle: RefCell::default(),
+            toggle,
             refresh,
-            add,
+            items,
+            side: RefCell::default(),
             _keep: (target, filler),
         });
         unsafe { msg_send![super(this), init] }
     }
 
     /// Keeps what explains the sidebar's button in line with the sidebar.
-    fn follow_sidebar(&self, bar: &NSToolbar, split: &NSSplitView, side: &NSSplitViewItem) {
-        let id = unsafe { NSToolbarToggleSidebarItemIdentifier };
-        let toggle = bar.items().iter().find(|i| &*i.itemIdentifier() == id);
-        *self.ivars().toggle.borrow_mut() = toggle.map(|t| (t, side.retain()));
+    fn follow_sidebar(&self, split: &NSSplitView, side: &NSSplitViewItem) {
+        self.ivars().side.replace(Some(side.retain()));
         self.explain_sidebar();
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
@@ -421,14 +483,14 @@ impl Tools {
     }
 
     fn explain_sidebar(&self) {
-        if let Some((toggle, side)) = self.ivars().toggle.borrow().as_ref() {
-            let words = if side.isCollapsed() {
-                "Show Sidebar"
-            } else {
-                "Hide Sidebar"
-            };
-            toggle.setToolTip(Some(&NSString::from_str(words)));
-        }
+        let side = self.ivars().side.borrow();
+        let words = match side.as_ref().is_some_and(|s| s.isCollapsed()) {
+            true => "Show Sidebar",
+            false => "Hide Sidebar",
+        };
+        self.ivars()
+            .toggle
+            .setToolTip(Some(&NSString::from_str(words)));
     }
 
     fn toolbar(&self, mtm: MainThreadMarker) -> Retained<NSToolbar> {

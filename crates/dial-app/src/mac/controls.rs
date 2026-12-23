@@ -7,7 +7,7 @@ use crate::rt;
 use crate::ui::el::*;
 use crate::ui::style::{size, Font, Size, Weight, BODY, BODY_STRONG, LINK, PRIMARY, SMALL, WHITE};
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -111,8 +111,8 @@ impl Control {
             Kind::Field(f) => {
                 let v: Retained<NSTextField> = match (f.look, f.secret) {
                     (FieldLook::Search, _) => Retained::into_super(NSSearchField::new(mtm)),
-                    (_, true) => Retained::into_super(NSSecureTextField::new(mtm)),
-                    _ => NSTextField::new(mtm),
+                    (_, true) => Retained::into_super(Retained::into_super(SecretField::new(mtm))),
+                    _ => Retained::into_super(TextField::new(mtm)),
                 };
                 set_size(&v, false);
                 if f.look != FieldLook::Search {
@@ -485,5 +485,54 @@ impl FieldDelegate {
     fn new(mtm: MainThreadMarker) -> Retained<FieldDelegate> {
         let this = FieldDelegate::alloc(mtm).set_ivars(RefCell::default());
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Fields whose text keeps its color while it is selected, as in SwiftUI.
+macro_rules! field {
+    ($name:ident, $kind:ty, $class:literal) => {
+        define_class!(
+            #[unsafe(super($kind))]
+            #[thread_kind = MainThreadOnly]
+            #[name = $class]
+            struct $name;
+
+            impl $name {
+                #[unsafe(method(becomeFirstResponder))]
+                fn focus(&self) -> bool {
+                    let took: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+                    if let Some(e) = self.currentEditor() {
+                        keep_ink(&e);
+                    }
+                    took
+                }
+            }
+        );
+
+        impl $name {
+            fn new(mtm: MainThreadMarker) -> Retained<$name> {
+                unsafe { msg_send![$name::alloc(mtm), init] }
+            }
+        }
+    };
+}
+
+field!(TextField, NSTextField, "DialTextField");
+field!(SecretField, NSSecureTextField, "DialSecretField");
+
+fn keep_ink(editor: &NSText) {
+    let (back, ink) = (
+        NSColor::selectedTextBackgroundColor(),
+        NSColor::labelColor(),
+    );
+    let names = unsafe {
+        [
+            NSBackgroundColorAttributeName,
+            NSForegroundColorAttributeName,
+        ]
+    };
+    let colors: [&AnyObject; 2] = [&back, &ink];
+    if let Some(v) = editor.downcast_ref::<NSTextView>() {
+        unsafe { v.setSelectedTextAttributes(&NSDictionary::from_slices(&names, &colors)) };
     }
 }
