@@ -9,7 +9,7 @@ use crate::rt;
 use crate::ui::el::*;
 use crate::ui::layout::{place, size_of, tag, Measure, Placed};
 use crate::ui::screen::Screen;
-use crate::ui::style::{point, size, Point, Rect, Size};
+use crate::ui::style::{size, Point, Rect, Size};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::Message;
