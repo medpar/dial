@@ -23,6 +23,25 @@ pub enum Template {
 
 pub use imp::*;
 
+/// Seconds the local clock is ahead of UTC at a moment.
+fn offset_at(secs: i64) -> i64 {
+    unsafe {
+        let at = secs as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&at, &mut tm);
+        tm.tm_gmtoff
+    }
+}
+
+pub fn utc_offset() -> i64 {
+    offset_at(Stamp::now().0 as i64)
+}
+
+/// The calendar day here, in days since 1970, at `secs` since 1970.
+pub fn local_day(secs: i64) -> i64 {
+    (secs + offset_at(secs)).div_euclid(86400)
+}
+
 /// Sunday = 0 … Saturday = 6, for a Monday-first index.
 pub fn weekday_name(monday_first: usize, short: bool) -> String {
     let names = weekday_symbols(short);

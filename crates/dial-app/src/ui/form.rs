@@ -1,0 +1,198 @@
+//! Grouped forms, laid out the way System Settings does it.
+
+use super::el::*;
+use super::style::*;
+use std::rc::Rc;
+
+/// Around the form, and between a box and the next section's header.
+const MARGIN: f64 = 20.0;
+const HEADER_GAP: f64 = 30.0;
+/// Between boxes, and between a box and its own header or footer.
+const GAP: f64 = 10.0;
+/// Inside a box, around each row.
+const ROW: f64 = 10.0;
+
+const BOX: Color = rgba(0x0000_0008, 0xffff_ff08);
+const LINE: Color = rgba(0x0000_000d, 0xffff_ff0d);
+
+#[derive(Default)]
+pub struct Section {
+    header: Option<El>,
+    rows: Vec<El>,
+    footer: Option<El>,
+}
+
+pub fn section(rows: Vec<El>) -> Section {
+    Section {
+        rows,
+        ..Section::default()
+    }
+}
+
+impl Section {
+    pub fn header(mut self, el: El) -> Section {
+        self.header = Some(el);
+        self
+    }
+
+    pub fn titled(self, s: impl Into<String>) -> Section {
+        self.header(heading(s))
+    }
+
+    pub fn footer(mut self, el: El) -> Section {
+        self.footer = Some(el);
+        self
+    }
+
+    pub fn note(self, s: impl Into<String>) -> Section {
+        self.footer(small_note(s))
+    }
+}
+
+pub fn heading(s: impl Into<String>) -> El {
+    text(s).font(BODY_STRONG)
+}
+
+/// Small print that wraps.
+pub fn small_note(s: impl Into<String>) -> El {
+    text(s).font(SMALL).color(SECONDARY)
+}
+
+/// The sections in one column. It doesn't scroll by itself.
+pub fn form(sections: Vec<Section>) -> El {
+    let mut out: Vec<El> = Vec::new();
+    for (i, s) in sections.into_iter().enumerate() {
+        let gap = match (i, &s.header) {
+            (0, _) => 0.0,
+            (_, Some(_)) => HEADER_GAP,
+            _ => GAP,
+        };
+        let mut parts = Vec::new();
+        let beside = |el: El| el.wide(Align::Start).pad_xy(ROW, 0.0);
+        parts.extend(s.header.map(beside));
+        let rows: Vec<El> = s
+            .rows
+            .into_iter()
+            .filter(|r| !matches!(r.kind, Kind::Empty))
+            .collect();
+        if !rows.is_empty() {
+            parts.push(group(rows));
+        }
+        parts.extend(s.footer.map(beside));
+        out.push(
+            column(GAP, Align::Start, parts)
+                .pad(gap, 0.0, 0.0, 0.0)
+                .keyed(format!("section{i}")),
+        );
+    }
+    column(0.0, Align::Start, out).pad_all(MARGIN)
+}
+
+/// One box with a line between its rows.
+fn group(rows: Vec<El>) -> El {
+    let mut out = Vec::new();
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            out.push(hairline(LINE).pad_xy(ROW, 0.0));
+        }
+        let priority = r.priority;
+        out.push(
+            r.wide(Align::Start)
+                .pad_all(ROW)
+                .priority(priority)
+                .keyed(format!("row{i}")),
+        );
+    }
+    column(0.0, Align::Start, out).panel(
+        Look {
+            fill: Some(BOX),
+            radius: 10.0,
+            ..Look::default()
+        },
+        Act::default(),
+    )
+}
+
+/// A row with a name on the left and a control or value on the right.
+pub fn labeled(label: El, control: El) -> El {
+    // Controls are taller than text; the row only grows by what sticks out.
+    row(
+        8.0,
+        Align::Center,
+        vec![label, spacer(8.0), control.pad(-2.0, 0.0, -2.0, 0.0)],
+    )
+}
+
+/// The same with a line of detail under the name; the control sits beside
+/// the name.
+pub fn detailed(label: El, detail: impl Into<String>, control: El) -> El {
+    let words = vec![label, text(detail).font(SMALL).color(SECONDARY)];
+    detailed_with(column(2.0, Align::Start, words), control)
+}
+
+pub fn detailed_with(words: El, control: El) -> El {
+    row(
+        8.0,
+        Align::FirstLine,
+        vec![words, spacer(8.0), control.pad(-4.0, 0.0, -4.0, 0.0)],
+    )
+}
+
+/// Two lines on the right: the figure and what it means.
+pub fn figure(value: El, detail: Option<String>) -> El {
+    let detail = detail.map_or(empty(), |d| {
+        text(d).font(SMALL.digits()).color(SECONDARY).lines(1)
+    });
+    column(2.0, Align::End, vec![value, detail])
+}
+
+pub fn toggle(label: &str, on: bool, flip: impl Fn(bool) + 'static) -> El {
+    labeled(text(label), switch(label, on, flip))
+}
+
+pub fn text_row(
+    label: &'static str,
+    value: &str,
+    placeholder: &str,
+    change: impl Fn(String) + 'static,
+) -> El {
+    let edit = field(value, placeholder, change).edit_field(|f| f.look = FieldLook::Row);
+    labeled(text(label), edit.priority(-1))
+}
+
+/// A menu of choices, each with a value.
+pub fn picker<T: PartialEq + Clone + 'static>(
+    label: &'static str,
+    choices: Vec<(T, String)>,
+    current: &T,
+    pick: impl Fn(T) + 'static,
+) -> El {
+    let selected = choices.iter().position(|c| c.0 == *current);
+    let (values, titles): (Vec<T>, Vec<String>) = choices.into_iter().unzip();
+    let titles = titles
+        .into_iter()
+        .map(|t| if t.is_empty() { None } else { Some(t) })
+        .collect();
+    let values = Rc::new(values);
+    popup(label, titles, selected, move |i| {
+        if let Some(v) = values.get(i) {
+            pick(v.clone());
+        }
+    })
+}
+
+pub fn picker_row<T: PartialEq + Clone + 'static>(
+    label: &'static str,
+    choices: Vec<(T, String)>,
+    current: &T,
+    enabled: bool,
+    pick: impl Fn(T) + 'static,
+) -> El {
+    let name = text(label).color(if enabled { PRIMARY } else { TERTIARY });
+    labeled(
+        name,
+        picker(label, choices, current, pick)
+            .quiet()
+            .enabled(enabled),
+    )
+}

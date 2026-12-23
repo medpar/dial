@@ -534,7 +534,7 @@ impl Dashboard {
             hour_grid[cal::weekday(self.day(h.day))][h.hour] += metric.of(h.tokens, h.cost);
         }
 
-        let since = (self.day(start) * 86_400 - sys_offset()) as f64;
+        let since = (self.day(start) * 86_400 - sys::utc_offset()) as f64;
         let mut sessions: Vec<Session> = self
             .sessions
             .iter()
@@ -810,16 +810,6 @@ fn tilde(path: &str) -> String {
     match path.strip_prefix(&home) {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
         _ => path.to_string(),
-    }
-}
-
-/// Seconds the Mac's clock is ahead of UTC.
-fn sys_offset() -> i64 {
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-        tm.tm_gmtoff
     }
 }
 

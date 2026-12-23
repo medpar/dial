@@ -239,7 +239,7 @@ pub struct Button {
 pub struct Popup {
     /// Titles; `None` is a separator.
     pub items: Vec<Option<String>>,
-    pub selected: usize,
+    pub selected: Option<usize>,
     pub small: bool,
     pub enabled: bool,
     /// Quiet until pointed at, as in settings rows.
@@ -374,6 +374,10 @@ pub enum Kind {
         child: Box<El>,
     },
     Scroll {
+        /// Bring the child with this key into view when it changes.
+        show: Option<String>,
+        /// Stay at the end while this grows.
+        end: Option<usize>,
         child: Box<El>,
     },
     Text(Text),
@@ -456,6 +460,26 @@ pub fn grid(min: f64, spacing: f64, line_spacing: f64, children: Vec<El>) -> El 
 
 pub fn scroll(child: El) -> El {
     Kind::Scroll {
+        show: None,
+        end: None,
+        child: Box::new(child),
+    }
+    .into()
+}
+
+pub fn scroll_showing(key: Option<String>, child: El) -> El {
+    Kind::Scroll {
+        show: key,
+        end: None,
+        child: Box::new(child),
+    }
+    .into()
+}
+
+pub fn scroll_to_end(length: usize, child: El) -> El {
+    Kind::Scroll {
+        show: None,
+        end: Some(length),
         child: Box::new(child),
     }
     .into()
@@ -505,9 +529,7 @@ pub fn meter(fraction: f64, track: Color, color: Color, height: f64, min: f64) -
         glide: true,
         ..Look::default()
     };
-    let bar = El::from(Kind::Greedy)
-        .panel(look, Act::default())
-        .keyed("bar");
+    let bar = El::from(Kind::Greedy).panel(look, Act::default());
     let bar = Kind::Share {
         fraction,
         min: if fraction > 0.0 { min } else { 0.0 },
@@ -617,7 +639,7 @@ pub fn switch(label: impl Into<String>, on: bool, flip: impl Fn(bool) + 'static)
 pub fn popup(
     label: &'static str,
     items: Vec<Option<String>>,
-    selected: usize,
+    selected: Option<usize>,
     pick: impl Fn(usize) + 'static,
 ) -> El {
     Kind::Popup(Popup {

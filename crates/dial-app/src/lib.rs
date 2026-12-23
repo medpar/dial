@@ -4,6 +4,7 @@
 pub mod cal;
 pub mod client;
 pub mod defaults;
+pub mod desk;
 pub mod fmt;
 pub mod model;
 pub mod rt;

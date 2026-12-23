@@ -3,7 +3,7 @@
 
 use super::el::*;
 use super::style::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Sizes only the system knows.
@@ -31,6 +31,8 @@ pub struct Placed<'a> {
     pub children: Vec<Placed<'a>>,
     /// The full size of what scrolls.
     pub content: Size,
+    /// The part of it that should be in view.
+    pub show: Option<Rect>,
 }
 
 pub fn size_of(el: &El, w: Dim, h: Dim, m: &dyn Measure) -> Size {
@@ -58,18 +60,10 @@ fn compute(el: &El, w: Dim, h: Dim, m: &dyn Measure) -> Size {
             size(w, if w.is_finite() { (c.height)(w) } else { 0.0 })
         }
         Kind::Field(_) => size(w.unwrap_or(120.0), m.control(&el.kind).h),
-        Kind::Segments(_) => {
-            let natural = m.control(&el.kind);
-            size(
-                w.filter(|w| w.is_finite())
-                    .unwrap_or(natural.w)
-                    .max(natural.w),
-                natural.h,
-            )
-        }
         Kind::Spinner { .. }
         | Kind::Button(_)
         | Kind::Popup(_)
+        | Kind::Segments(_)
         | Kind::Switch(_)
         | Kind::DayPicker(_) => m.control(&el.kind),
         Kind::Panel { child, .. } => size_of(child, w, h, m),
@@ -441,7 +435,18 @@ pub fn place<'a>(el: &'a El, room: Size, m: &dyn Measure) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     let bounds = rect(0.0, 0.0, room.w, room.h);
     put(el, bounds, point(0.0, 0.0), &mut Scope::new(0), &mut out, m);
+    number(&mut out);
     out
+}
+
+/// Siblings that asked for the same key still get their own identities.
+fn number(views: &mut [Placed]) {
+    let mut seen = HashSet::new();
+    for v in views {
+        while !seen.insert(v.id) {
+            v.id = hash((v.id, 1u8));
+        }
+    }
 }
 
 /// `at` is where the child starts; `origin` is where its parent view does.
@@ -579,6 +584,7 @@ fn put<'a>(
             };
             let mut children = Vec::new();
             let mut content = size(at.w, at.h);
+            let mut show = None;
             match &el.kind {
                 Kind::Panel { child, .. } => {
                     put(
@@ -590,7 +596,9 @@ fn put<'a>(
                         m,
                     );
                 }
-                Kind::Scroll { child } => {
+                Kind::Scroll {
+                    show: key, child, ..
+                } => {
                     let s = size_of(child, Some(at.w), None, m);
                     content = size(at.w, s.h.max(at.h));
                     let inner = rect(0.0, 0.0, at.w, s.h);
@@ -602,6 +610,8 @@ fn put<'a>(
                         &mut children,
                         m,
                     );
+                    let wanted = |p: &&Placed| key.is_some() && p.el.key == *key;
+                    show = children.iter().find(wanted).map(|p| p.frame);
                 }
                 _ => {}
             }
@@ -609,12 +619,14 @@ fn put<'a>(
                 rect(at.x - origin.x, at.y - origin.y, at.w, at.h),
                 m.scale(),
             );
+            number(&mut children);
             out.push(Placed {
                 frame,
                 id,
                 el,
                 children,
                 content,
+                show,
             });
         }
     }
