@@ -60,6 +60,8 @@ fn compute(el: &El, w: Dim, h: Dim, m: &dyn Measure) -> Size {
             size(w, if w.is_finite() { (c.height)(w) } else { 0.0 })
         }
         Kind::Field(_) => size(w.unwrap_or(120.0), m.control(&el.kind).h),
+        // Lies on top of what the form shows for it.
+        Kind::Popup(p) if p.quiet => size(w.unwrap_or(0.0), 24.0),
         Kind::Spinner { .. }
         | Kind::Button(_)
         | Kind::Popup(_)
@@ -274,6 +276,9 @@ fn guide(align: Align, el: &El, s: Size, m: &dyn Measure) -> f64 {
             })
         }
         _ if align == Align::Baseline => s.h / 2.0 + 4.5,
+        // Their text has another size, or none: half a point or one lower.
+        Kind::Button(b) if align == Align::LeadingLine && b.small => s.h / 2.0 - 1.0,
+        Kind::Switch(_) | Kind::Layers { .. } if align == Align::LeadingLine => s.h / 2.0 - 0.5,
         _ => s.h / 2.0,
     }
 }
@@ -293,23 +298,19 @@ fn has_text(el: &El) -> bool {
 /// How far a row reaches above and below its alignment line.
 fn extents(align: Align, children: &[&El], sizes: &[Size], m: &dyn Measure) -> (f64, f64) {
     match align {
-        Align::FirstLine | Align::Baseline => {
-            children
-                .iter()
-                .zip(sizes)
-                .fold((0.0, 0.0), |(a, b), (c, s)| {
-                    if matches!(c.kind, Kind::Spacer { .. }) {
-                        return (a, b);
-                    }
-                    let g = guide(align, c, *s, m);
-                    (f64::max(a, g), f64::max(b, s.h - g))
-                })
-        }
-        Align::LeadingLine => {
-            let (above, below) = extents(Align::FirstLine, children, sizes, m);
-            let first = children.first().zip(sizes.first());
-            let line = first.map(|(c, s)| guide(align, c, *s, m));
-            (line.unwrap_or(above), below)
+        Align::FirstLine | Align::LeadingLine | Align::Baseline => {
+            let mut reach = (0.0, 0.0);
+            for (i, (c, s)) in children.iter().zip(sizes).enumerate() {
+                if matches!(c.kind, Kind::Spacer { .. }) {
+                    continue;
+                }
+                let g = guide(align, c, *s, m);
+                if i == 0 || align != Align::LeadingLine {
+                    reach.0 = f64::max(reach.0, g);
+                }
+                reach.1 = f64::max(reach.1, s.h - g);
+            }
+            reach
         }
         _ => (0.0, sizes.iter().map(|s| s.h).fold(0.0, f64::max)),
     }

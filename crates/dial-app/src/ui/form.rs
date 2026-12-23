@@ -1,6 +1,7 @@
 //! Grouped forms, laid out the way System Settings does it.
 
 use super::el::*;
+use super::parts::ink;
 use super::style::*;
 use std::rc::Rc;
 
@@ -89,6 +90,13 @@ pub fn form(sections: Vec<Section>) -> El {
         );
     }
     column(0.0, Align::Start, out).pad_all(MARGIN)
+}
+
+/// The same on a sheet, where it has a background of its own.
+pub fn form_page(sections: Vec<Section>) -> El {
+    form(sections)
+        .wide(Align::Start)
+        .background(WINDOW_BACKGROUND, 0.0)
 }
 
 /// One box with a line between its rows.
@@ -181,8 +189,35 @@ pub fn picker_row<T: PartialEq + Clone + 'static>(
     let name = text(label).color(if enabled { PRIMARY } else { TERTIARY });
     labeled(
         name,
-        picker(label, choices, current, pick)
-            .quiet()
-            .enabled(enabled),
+        quiet_popup(
+            picker(label, choices, current, pick)
+                .quiet()
+                .enabled(enabled),
+        ),
     )
+}
+
+/// The choice as text with a round badge, and an invisible popup over both.
+fn quiet_popup(el: El) -> El {
+    let Kind::Popup(p) = &el.kind else { return el };
+    let chosen = p.selected.and_then(|i| p.items.get(i)?.clone());
+    let color = if p.enabled { PRIMARY } else { TERTIARY };
+    let badge = symbol("chevron.up.chevron.down", 10.0)
+        .weight(Weight::Semibold)
+        .color(color)
+        .frame(20.0, 20.0)
+        .background(ink(0.09), 10.0)
+        // The badge is taller than what counts for the row.
+        .pad(-1.0, 0.0, -1.0, 3.5);
+    let look = row(
+        12.0,
+        Align::Center,
+        vec![
+            text(chosen.unwrap_or_default()).color(color).lines(1),
+            badge,
+        ],
+    );
+    // The menu's own text starts 10 points into the popup.
+    let over = el.pad(-3.0, -10.0, -3.0, -6.0);
+    layers(Align::Start, Align::Center, vec![look, over]).natural()
 }

@@ -227,7 +227,7 @@ impl Screen for PlanSheet {
             Align::Start,
             vec![
                 column(3.0, Align::Start, head),
-                form(vec![section(self.rows(presets))]),
+                form_page(vec![section(self.rows(presets))]),
                 small_note("A plan without a start date counts from your first use of the account. Saving a plan with a start date after the current one keeps both, so price changes stay in the history."),
                 buttons(menu_button("More", more), vec![cancel(&self.close), save]),
             ],

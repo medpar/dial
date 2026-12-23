@@ -15,6 +15,9 @@ pub enum Base {
     Accent,
     Link,
     TextBackground,
+    WindowBackground,
+    Caution,
+    Limit,
     Orange,
     Red,
     Yellow,
@@ -36,6 +39,7 @@ pub const SECONDARY: Color = base(Base::Secondary);
 pub const TERTIARY: Color = base(Base::Tertiary);
 pub const ACCENT: Color = base(Base::Accent);
 pub const LINK: Color = base(Base::Link);
+pub const WINDOW_BACKGROUND: Color = base(Base::WindowBackground);
 pub const TEXT_BACKGROUND: Color = base(Base::TextBackground);
 pub const GREEN: Color = base(Base::Green);
 pub const CLEAR: Color = rgb(0, 0);
@@ -43,8 +47,8 @@ pub const WHITE: Color = rgb(0xffffff, 0xffffff);
 pub const BLACK: Color = rgb(0, 0);
 
 /// Close to a limit, and at it.
-pub const CAUTION: Color = base(Base::Orange);
-pub const LIMIT: Color = base(Base::Red);
+pub const CAUTION: Color = base(Base::Caution);
+pub const LIMIT: Color = base(Base::Limit);
 
 /// 0xRRGGBB in light and dark mode.
 pub const fn rgb(light: u32, dark: u32) -> Color {

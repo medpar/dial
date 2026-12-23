@@ -38,8 +38,9 @@ fn make_color(c: Color) -> Retained<NSColor> {
         Base::Accent => NSColor::controlAccentColor(),
         Base::Link => NSColor::linkColor(),
         Base::TextBackground => NSColor::textBackgroundColor(),
-        Base::Orange => NSColor::systemOrangeColor(),
-        Base::Red => NSColor::systemRedColor(),
+        Base::WindowBackground => NSColor::windowBackgroundColor(),
+        Base::Orange | Base::Caution => NSColor::systemOrangeColor(),
+        Base::Red | Base::Limit => NSColor::systemRedColor(),
         Base::Yellow => NSColor::systemYellowColor(),
         Base::Green => NSColor::systemGreenColor(),
         Base::Teal => NSColor::systemTealColor(),
@@ -49,20 +50,44 @@ fn make_color(c: Color) -> Retained<NSColor> {
         Base::Pair(light, dark) => {
             return dynamic(move |a| {
                 let v = if is_dark(a) { dark } else { light };
-                let part = |shift: u32| (v >> shift & 0xff) as f64 / 255.0;
-                srgb(part(24), part(16), part(8), part(0) * c.alpha)
+                hex(v, c.alpha)
             });
         }
     };
-    let system = !matches!(c.base, Base::Primary | Base::Secondary | Base::Tertiary);
-    if c.alpha == 1.0 && !system {
+    // Only these blend with what is behind a blurred window.
+    if matches!(c.base, Base::Secondary | Base::Tertiary) && c.alpha == 1.0 {
         return named;
     }
-    // System colors are brighter on blurred backgrounds, unless told not to be.
+    // On such windows AppKit brightens its colors, SwiftUI has its own idea
+    // of them, and some must look the same everywhere.
     dynamic(move |a| {
-        let plain = system.then(|| plain(a)).flatten();
+        let dark = is_dark(a);
+        let fixed = match c.base {
+            Base::Caution | Base::Limit => true,
+            Base::Primary => c.alpha < 1.0 && !dark,
+            _ => false,
+        };
+        if let Some((l, d)) = blurred(c.base).filter(|_| is_blurred(a)) {
+            return hex(if dark { d } else { l } << 8 | 0xff, c.alpha);
+        }
+        let plain = fixed.then(|| plain(a)).flatten();
         faded(plain.as_deref().unwrap_or(a), &named, c.alpha)
     })
+}
+
+/// SwiftUI's own colors on a blurred window, light and dark.
+fn blurred(b: Base) -> Option<(u32, u32)> {
+    Some(match b {
+        Base::Orange => (0xf58625, 0xff9e33),
+        Base::Red => (0xf52f32, 0xff4747),
+        Base::Blue => (0x0078f0, 0x0a99ff),
+        _ => return None,
+    })
+}
+
+fn hex(v: u32, alpha: f64) -> Retained<NSColor> {
+    let part = |shift: u32| (v >> shift & 0xff) as f64 / 255.0;
+    srgb(part(24), part(16), part(8), part(0) * alpha)
 }
 
 fn srgb(r: f64, g: f64, b: f64, a: f64) -> Retained<NSColor> {
@@ -73,6 +98,10 @@ fn is_dark(a: &NSAppearance) -> bool {
     let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
     let best = a.bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]));
     best.is_some_and(|n| *n == *dark)
+}
+
+fn is_blurred(a: &NSAppearance) -> bool {
+    a.name().to_string().contains("Vibrant")
 }
 
 /// The appearance without what blurred backgrounds change about it.
@@ -169,6 +198,18 @@ pub fn spaced(image: &NSImage, room: f64) -> Retained<NSImage> {
     let out = NSImage::imageWithSize_flipped_drawingHandler(size, false, &block);
     out.setTemplate(true);
     out
+}
+
+/// The part of a symbol that counts for layout, inside its image, counted
+/// from the top. Badges stick out of it.
+pub fn symbol_core(i: &NSImage) -> Rect {
+    let (r, s) = (i.alignmentRect(), i.size());
+    rect(
+        r.origin.x,
+        s.height - r.origin.y - r.size.height,
+        r.size.width,
+        r.size.height,
+    )
 }
 
 type Attributes = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;
@@ -331,7 +372,13 @@ impl Meter {
             .field
             .cell()
             .map_or(NSSize::ZERO, |c| c.cellSizeForBounds(room));
-        size((s.width - 2.0 * TEXT_PADDING).max(0.0), s.height)
+        let mut w = s.width - 2.0 * TEXT_PADDING;
+        // Cells only know whole points.
+        let exact = self.field.attributedStringValue().size().width;
+        if (w - exact).abs() < 1.5 {
+            w = (exact * 2.0 - 0.01).ceil() / 2.0;
+        }
+        size(w.max(0.0), s.height)
     }
 
     fn metrics(&self, f: Font) -> Size {
@@ -398,8 +445,8 @@ impl crate::ui::layout::Measure for Meter {
 
     fn symbol(&self, s: &el::Symbol) -> Size {
         symbol(&s.name, s.size, s.weight).map_or(size(s.size, s.size), |i| {
-            let s = i.size();
-            size(s.width, s.height)
+            let r = symbol_core(&i);
+            size(r.w, r.h)
         })
     }
 

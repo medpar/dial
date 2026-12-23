@@ -237,6 +237,11 @@ impl MainWindow {
         *self.sheet.borrow_mut() = Some(Sheet { host, window });
     }
 
+    /// Another window came to the front, or this one did.
+    pub fn key_changed(&self) {
+        self.sidebar.retint();
+    }
+
     pub fn show(&self) {
         super::come_forward();
         self.window.makeKeyAndOrderFront(None);
@@ -365,7 +370,11 @@ impl Tools {
         add.setImage(image("plus", "Add").as_deref());
         add.setShowsIndicator(true);
         let menu = NSMenu::new(mtm);
-        let filler = Filler::new(0, mtm);
+        // Newer systems take the first item for the button's title.
+        let title = NSMenuItem::new(mtm);
+        title.setHidden(true);
+        menu.addItem(&title);
+        let filler = Filler::new(1, mtm);
         let w = Rc::downgrade(ui);
         filler.set(Rc::new(move || {
             w.upgrade().map_or(vec![], |w| w.add_menu())

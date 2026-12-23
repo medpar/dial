@@ -61,7 +61,8 @@ pub fn page(store: &Rc<Store>) -> El {
 
 /// A symbol before a name, as in a native label.
 pub fn with_icon(icon: El, words: El) -> El {
-    row(8.0, Align::Center, vec![icon, words])
+    let icon = icon.min_width(16.0, Align::Center).height(16.0);
+    row(10.0, Align::Center, vec![icon, words])
 }
 
 fn header(store: &Rc<Store>, expired: usize) -> El {

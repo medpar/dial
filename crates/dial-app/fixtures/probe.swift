@@ -9,7 +9,7 @@ let colors: [(String, NSColor)] = [
     ("label", .labelColor), ("secondary", .secondaryLabelColor), ("tertiary", .tertiaryLabelColor), ("quaternary", .quaternaryLabelColor),
     ("accent", .controlAccentColor), ("orange", .systemOrange), ("red", .systemRed), ("blue", .systemBlue), ("green", .systemGreen),
     ("selected", .selectedContentBackgroundColor), ("unselected", .unemphasizedSelectedContentBackgroundColor),
-    ("su.primary", NSColor(Color.primary)), ("su.secondary", NSColor(Color.secondary)), ("su.orange", NSColor(Color.orange)), ("su.red", NSColor(Color.red)), ("su.blue", NSColor(Color.blue)), ("su.accent", NSColor(Color.accentColor)),
+    ("su.primary", NSColor(Color.primary)), ("su.secondary", NSColor(Color.secondary)), ("su.orange", NSColor(Color.orange)), ("su.red", NSColor(Color.red)), ("su.blue", NSColor(Color.blue)), ("su.accent", NSColor(Color.accentColor)), ("su.yellow", NSColor(Color.yellow)), ("su.green", NSColor(Color.green)), ("su.teal", NSColor(Color.teal)), ("su.purple", NSColor(Color.purple)), ("su.pink", NSColor(Color.pink)), ("green", .systemGreen), ("teal", .systemTeal), ("yellow", .systemYellow), ("window", .windowBackgroundColor), ("text bg", .textBackgroundColor), ("under", .underPageBackgroundColor),
 ]
 for name in [NSAppearance.Name.aqua, .darkAqua, .vibrantLight, .vibrantDark] {
     print("==", name.rawValue)

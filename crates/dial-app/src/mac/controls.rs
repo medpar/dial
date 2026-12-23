@@ -5,7 +5,7 @@ use super::paint;
 use super::views::LinkButton;
 use crate::rt;
 use crate::ui::el::*;
-use crate::ui::style::{size, Size, Weight, BODY, LINK, SMALL, WHITE};
+use crate::ui::style::{size, Size, Weight, BODY, LINK, SMALL};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -85,7 +85,8 @@ impl Control {
                     false,
                 );
                 v.setAutoenablesItems(false);
-                v.setShowsBorderOnlyWhileMouseInside(p.quiet);
+                // The form draws what a quiet one looks like.
+                v.setTransparent(p.quiet);
                 name(&v, p.label);
                 let t = target();
                 t.wire(&v);
@@ -182,7 +183,8 @@ impl Control {
                     ButtonLook::Prominent => {
                         let tint = b.tint.map(paint::color);
                         v.setBezelColor(Some(&tint.unwrap_or_else(NSColor::controlAccentColor)));
-                        v.setAttributedTitle(&paint::styled(&b.title, font, WHITE));
+                        // AppKit picks the ink, also for windows in the back.
+                        v.setTitle(&text(&b.title));
                     }
                 }
                 if let Some(s) = b.symbol {
@@ -327,7 +329,7 @@ pub fn size_key(k: &Kind) -> Option<String> {
             b.small,
             b.menu.is_some()
         ),
-        Kind::Popup(p) if p.quiet => format!("q|{:?}|{}", chosen(p), p.small),
+        Kind::Popup(p) if p.quiet => return None,
         Kind::Popup(p) => format!("p|{:?}|{}", p.items, p.small),
         Kind::Segments(s) => format!("s|{:?}|{}", s.items, s.small),
         Kind::Switch(_) => "w".into(),
@@ -338,24 +340,7 @@ pub fn size_key(k: &Kind) -> Option<String> {
     })
 }
 
-fn chosen(p: &Popup) -> Option<&String> {
-    p.items.get(p.selected?)?.as_ref()
-}
-
 pub fn natural_size(k: &Kind) -> Size {
-    let only;
-    // In a form, as wide as what it shows and not as its longest choice.
-    let k = match k {
-        Kind::Popup(p) if p.quiet => {
-            only = Kind::Popup(Popup {
-                items: vec![chosen(p).cloned()],
-                selected: Some(0),
-                ..p.clone()
-            });
-            &only
-        }
-        k => k,
-    };
     let Some(mut c) = Control::new(k, super::mtm()) else {
         return size(0.0, 0.0);
     };
@@ -379,7 +364,7 @@ pub fn natural_size(k: &Kind) -> Size {
             let around = switch_margin(s.width);
             size(s.width - 2.0 * around.w, s.height - 2.0 * around.h)
         }
-        _ => size(s.width.max(0.0).ceil(), s.height.max(0.0)),
+        _ => size((s.width.max(0.0) * 2.0).ceil() / 2.0, s.height.max(0.0)),
     }
 }
 

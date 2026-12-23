@@ -86,9 +86,15 @@ impl SettingsWindow {
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitle(&NSString::from_str(Pane::ALL[0].title()));
         window.setDelegate(Some(delegate));
-        let first = Pane::ALL[0].size();
-        window.setContentSize(NSSize::new(first.w, first.h));
+        // Centered as a larger window, then cut to the first pane from there.
+        window.setContentSize(NSSize::new(500.0, 500.0));
         window.center();
+        let (first, now) = (Pane::ALL[0].size(), window.frame());
+        let content = NSRect::new(NSPoint::ZERO, NSSize::new(first.w, first.h));
+        let mut to = window.frameRectForContentRect(content);
+        to.origin.x = now.origin.x;
+        to.origin.y = now.origin.y + now.size.height - to.size.height;
+        window.setFrame_display(to, false);
         let me = SettingsWindow { window, hosts };
         me.redraw();
         me

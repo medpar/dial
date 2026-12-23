@@ -150,6 +150,16 @@ define_class!(
     }
 
     impl Delegate {
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn became_key(&self, _n: &NSNotification) {
+            self.shell(Shell::key_changed);
+        }
+
+        #[unsafe(method(windowDidResignKey:))]
+        fn resigned_key(&self, _n: &NSNotification) {
+            self.shell(Shell::key_changed);
+        }
+
         #[unsafe(method(togglePopover:))]
         fn toggle(&self, _sender: Option<&AnyObject>) {
             self.shell(|s| s.toggle_popover(true));
@@ -470,6 +480,12 @@ impl Shell {
         }
         if self.window.borrow().is_none() && self.settings.borrow().is_none() {
             app().setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        }
+    }
+
+    fn key_changed(self: &Rc<Self>) {
+        if let Some(w) = self.window.borrow().as_ref() {
+            w.key_changed();
         }
     }
 

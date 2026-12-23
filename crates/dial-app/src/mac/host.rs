@@ -335,19 +335,35 @@ impl Host {
                     *was = Some(t.clone());
                 }
                 if moved {
+                    // A point more than measured, or rounding could cut it off.
+                    let slack = 1.0;
                     let mut f = frame;
-                    f.origin.x -= TEXT_PADDING;
-                    f.size.width += 2.0 * TEXT_PADDING;
+                    f.origin.x -= TEXT_PADDING
+                        + match t.align {
+                            Align::End => slack,
+                            Align::Center => slack / 2.0,
+                            _ => 0.0,
+                        };
+                    f.size.width += 2.0 * TEXT_PADDING + slack;
                     v.setFrame(f);
                 }
             }
             (Native::Glyph(v, was), Kind::Symbol(s)) => {
-                if moved {
-                    v.setFrame(frame);
-                }
-                if was.as_ref() != Some(s) {
+                let changed = was.as_ref() != Some(s);
+                if changed {
                     v.set(s);
                     *was = Some(s.clone());
+                }
+                if moved || changed {
+                    let mut f = frame;
+                    if let Some(i) = v.image() {
+                        let (all, core) = (i.size(), paint::symbol_core(&i));
+                        f.origin.x -= core.x;
+                        f.origin.y -= core.y;
+                        f.size.width += all.width - core.w;
+                        f.size.height += all.height - core.h;
+                    }
+                    v.setFrame(f);
                 }
             }
             (Native::Plot(v), Kind::Canvas(c)) => {

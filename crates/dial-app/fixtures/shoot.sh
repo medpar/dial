@@ -119,6 +119,9 @@ add() { # what to type to find the item
   tap 370 86; sleep 1.5; keys "keystroke \"$1\""; sleep 0.5; code 36; sleep 1.5
 }
 add Serv; shot sheet-server; code 53; sleep 1
+tap 920 158; shot page-menu 1.5; code 53; sleep 1
+tap 153 180 right; shot sidebar-menu 1.5; code 53; sleep 1
+tap 920 158; sleep 1; keys 'keystroke "Edit"'; sleep 0.5; code 36; shot sheet-edit 2; code 53; sleep 1
 add Codex; shot sheet-account; code 53; sleep 1
 key ","; sleep 1
 for n in 2 3; do
@@ -127,11 +130,34 @@ done
 quit
 
 launch DIAL_OPEN_ON_LAUNCH=1
-menu 'click button 1 of pop over 1 of menu bar item 1 of menu bar 2'; shot popover-compact
+tap 1390 60; shot popover-menu 1.5; code 53
+quit
+launch DIAL_OPEN_ON_LAUNCH=1
+tap 1377 163; shot popover-account-menu 1.5; code 53
+quit
+launch DIAL_OPEN_ON_LAUNCH=1
+tap 1100 290 move; shot popover-hover 1
+tap 1100 290 right; shot popover-context 1.5; code 53
+quit
+launch DIAL_OPEN_ON_LAUNCH=1
+tap 1242 60; shot popover-compact
 quit
 defaults write io.github.medpar.dial.shots compactMode -bool true
 launch DIAL_OPEN_ON_LAUNCH=1
 shot popover-compact-2
+quit
+
+dark true
+launch DIAL_OPEN_MANAGER=1
+menu 'set position of window 1 to {60, 60}'
+add Serv; shot dark-sheet-server; code 53; sleep 1
+quit
+dark false
+
+WAIT=8 launch DIAL_OPEN_MANAGER=tokens
+menu 'set position of window 1 to {60, 30}'
+menu 'set size of window 1 to {900, 980}'
+tap 780 360 move; shot tokens-tip-1 1
 quit
 
 ls "$out"

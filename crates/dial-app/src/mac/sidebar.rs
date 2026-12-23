@@ -148,6 +148,16 @@ impl Sidebar {
         }
     }
 
+    /// Some titles are paler while the window is in the back.
+    pub fn retint(&self) {
+        for i in 0..self.table.numberOfRows() {
+            let cell = self.table.viewAtColumn_row_makeIfNecessary(0, i, false);
+            if let Some(c) = cell.and_then(|c| c.downcast::<SideCell>().ok()) {
+                c.tint();
+            }
+        }
+    }
+
     pub fn focus(&self, w: &NSWindow) {
         w.makeFirstResponder(Some(&self.table));
     }
@@ -285,7 +295,7 @@ fn header(title: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let v = HeaderCell::new(mtm);
     let label = plain_label(mtm);
     let style = font(11.0, Weight::Semibold);
-    label.setAttributedStringValue(&paint::styled(title, style, SECONDARY.opacity(0.66)));
+    label.setAttributedStringValue(&paint::styled(title, style, HEADING));
     label.sizeToFit();
     v.addSubview(&label);
     Retained::into_super(v)
@@ -423,10 +433,20 @@ impl SideCell {
         let p = self.ivars();
         let lit = self.backgroundStyle() == NSBackgroundStyle::Emphasized;
         let (icon, text) = p.ink.get();
-        let on = |c: Color, plain: bool| if lit && plain { WHITE } else { c };
-        p.icon
-            .setContentTintColor(Some(&paint::color(on(icon, icon == PRIMARY))));
-        p.label.setTextColor(Some(&paint::color(on(text, true))));
+        let plain = icon == PRIMARY;
+        let back = self.window().is_some_and(|w| !w.isKeyWindow());
+        let icon = if lit && plain { WHITE } else { deep(icon) };
+        let text = match text {
+            _ if lit => WHITE,
+            PRIMARY if plain && back => HEADING,
+            c => deep(c),
+        };
+        // AppKit would turn every symbol white on the selection.
+        if let Some(c) = p.icon.cell() {
+            c.setBackgroundStyle(NSBackgroundStyle::Normal);
+        }
+        p.icon.setContentTintColor(Some(&paint::color(icon)));
+        p.label.setTextColor(Some(&paint::color(text)));
     }
 
     fn set(&self, r: &SideRow) {
@@ -478,7 +498,7 @@ impl SideCell {
         let row = unsafe { self.superview() }
             .map_or(self.frame(), |v| v.frame())
             .size;
-        let middle = |h: f64| ((self.frame().size.height - h) / 2.0).round();
+        let middle = |h: f64| (self.frame().size.height - h).round() / 2.0;
         let icon = p.icon.image().map_or(NSSize::new(16.0, 16.0), |i| i.size());
         p.icon.setFrameSize(icon);
         put(self, &p.icon, ICON - icon.width / 2.0, middle(icon.height));
@@ -497,6 +517,18 @@ impl SideCell {
         put(self, &p.alert, row.width - EDGE - DOT, middle(DOT));
     }
 }
+
+/// Inks as SwiftUI blends them with the sidebar.
+fn deep(c: Color) -> Color {
+    match c {
+        PRIMARY => rgb(0x000000, 0xf3f3f3),
+        SECONDARY => rgb(0x666666, 0xa1a1a1),
+        TERTIARY => HEADING,
+        c => c,
+    }
+}
+
+const HEADING: Color = rgb(0xa6a6a6, 0x565656);
 
 /// From the edge of a row: the middle of its icon, its text, its far end.
 const ICON: f64 = 29.0;

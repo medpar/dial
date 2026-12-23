@@ -368,7 +368,7 @@ impl Screen for AddAccount {
             Align::Start,
             vec![
                 heading(format!("Add {} Account", self.kind.title())).pad(20.0, 20.0, 0.0, 20.0),
-                form(vec![section(rows).note(note)]),
+                form_page(vec![section(rows).note(note)]),
                 buttons(
                     empty(),
                     vec![
@@ -488,7 +488,7 @@ impl Screen for EditLabel {
             0.0,
             Align::Start,
             vec![
-                form(vec![section(rows)]),
+                form_page(vec![section(rows)]),
                 buttons(empty(), vec![cancel(&self.close), save]).pad(0.0, 20.0, 16.0, 20.0),
             ],
         )
@@ -619,7 +619,7 @@ impl Screen for AddServer {
             Align::Start,
             vec![
                 head.pad(20.0, 20.0, 0.0, 20.0),
-                form(vec![
+                form_page(vec![
                     section(vec![
                         input("Name", &self.name, "vps"),
                         input("SSH host", &self.ssh, "user@host"),

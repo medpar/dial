@@ -236,7 +236,7 @@ impl Popover {
                 .small()
                 .help("Open the Dial window"),
                 symbol("ellipsis.circle", 13.0)
-                    .frame(22.0, 22.0)
+                    .frame(21.0, 22.0)
                     .drop_menu(with!(me => move || me.menu()))
                     .help("More")
                     .label("More"),
