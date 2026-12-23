@@ -502,7 +502,13 @@ impl SideCell {
         let middle = |h: f64| (self.frame().size.height - h).round() / 2.0;
         let icon = p.icon.image().map_or(NSSize::new(16.0, 16.0), |i| i.size());
         p.icon.setFrameSize(icon);
-        put(self, &p.icon, ICON - icon.width / 2.0, middle(icon.height));
+        let page = p.ink.get().0 == PRIMARY;
+        put(
+            self,
+            &p.icon,
+            (2.0 * ICON - icon.width).round() / 2.0,
+            middle(icon.height) - if page { 0.5 } else { 0.0 },
+        );
         p.busy.setFrameSize(NSSize::new(16.0, 16.0));
         put(self, &p.busy, ICON - 8.0, middle(16.0));
 
@@ -532,6 +538,7 @@ fn deep(c: Color) -> Color {
 fn deep_icon(c: Color) -> Color {
     match c {
         PRIMARY => PLAIN_ICON,
+        TERTIARY if !paint::since_26() => HEADING,
         SECONDARY | TERTIARY => PALE_ICON,
         c => c,
     }

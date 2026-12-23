@@ -5,7 +5,7 @@ use super::paint;
 use super::views::LinkButton;
 use crate::rt;
 use crate::ui::el::*;
-use crate::ui::style::{size, Size, Weight, BODY, LINK, SMALL, WHITE};
+use crate::ui::style::{size, Size, Weight, BODY, LINK, PRIMARY, SMALL, WHITE};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -365,33 +365,49 @@ pub fn natural_size(k: &Kind) -> Size {
             };
             size(d, d)
         }
-        Kind::Switch(_) => {
-            let around = switch_margin(s.width);
-            size(s.width - 2.0 * around.w, s.height - 2.0 * around.h)
-        }
+        Kind::Switch(_) => SWITCH,
+        Kind::Button(b) if b.menu.is_none() && b.look != ButtonLook::Link => bordered(b),
         _ => size(s.width.max(0.0), s.height.max(0.0)),
     }
 }
 
-/// Newer switches leave room around what they draw, for their glow.
-fn switch_margin(width: f64) -> Size {
-    if width > 40.0 {
-        size(9.0, 4.0)
+/// SwiftUI's buttons are narrower than AppKit makes them.
+fn bordered(b: &Button) -> Size {
+    let (font, around, height) = if b.small {
+        (SMALL, 6.0, 16.0)
     } else {
-        size(0.0, 0.0)
-    }
+        (BODY, 8.0, 20.0)
+    };
+    let words = paint::styled(&b.title, font, PRIMARY).size().width;
+    let symbol = if b.symbol.is_some() { 19.0 } else { 0.0 };
+    let w = symbol + (words * 2.0).ceil() / 2.0;
+    size(w + 2.0 * around, height)
 }
 
+/// A mini switch reports the size of a regular one until it is in a window.
+const SWITCH: Size = size(26.0, 15.0);
+
 impl Control {
-    /// Puts what the control shows at `r`.
+    /// Puts what the control shows at `r`, with its shadow around that.
     pub fn place(&self, r: NSRect) {
         let v = self.view();
-        let mut f = v.frameForAlignmentRect(r);
-        if let Control::Switch(v, _) = self {
-            let around = switch_margin(v.intrinsicContentSize().width);
-            f = NSInsetRect(f, -around.w, -around.h);
-        }
-        v.setFrame(f);
+        let around = match self {
+            Control::Switch(..) => NSEdgeInsets {
+                top: 0.0,
+                left: 1.0,
+                bottom: 1.0,
+                right: 1.0,
+            },
+            _ => v.alignmentRectInsets(),
+        };
+        // `frameForAlignmentRect:` takes the top for the bottom in here.
+        v.setFrame(NSRect::new(
+            NSPoint::new(r.origin.x - around.left, r.origin.y - around.top),
+            NSSize::new(
+                r.size.width + around.left + around.right,
+                r.size.height + around.top + around.bottom,
+            ),
+        ));
     }
 }
 

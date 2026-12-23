@@ -1,7 +1,6 @@
 //! Grouped forms, laid out the way System Settings does it.
 
 use super::el::*;
-use super::parts::ink;
 use super::style::*;
 use std::rc::Rc;
 
@@ -14,7 +13,7 @@ const GAP: f64 = 10.0;
 const ROW: f64 = 10.0;
 
 const BOX: Color = rgba(0x0000_0004, 0xffff_ff04);
-const EDGE: Color = rgba(0x0000_000f, 0xffff_ff1e);
+const EDGE: Color = rgba(0x0000_0010, 0xffff_ff1e);
 const LINE: Color = rgba(0x0000_000c, 0xffff_ff0c);
 
 #[derive(Default)]
@@ -47,7 +46,7 @@ impl Section {
     }
 
     pub fn note(self, s: impl Into<String>) -> Section {
-        self.footer(small_note(s))
+        self.footer(small_note(s).text_align(Align::End))
     }
 }
 
@@ -73,8 +72,8 @@ pub fn form(sections: Vec<Section>) -> El {
         };
         footed = s.footer.is_some();
         let mut parts = Vec::new();
-        let beside = |el: El| el.wide(Align::Start).pad_xy(ROW, 0.0);
-        parts.extend(s.header.map(beside));
+        let beside = |el: El, side| el.wide(side).pad_xy(ROW, 0.0);
+        parts.extend(s.header.map(|h| beside(h, Align::Start)));
         let rows: Vec<El> = s
             .rows
             .into_iter()
@@ -83,7 +82,7 @@ pub fn form(sections: Vec<Section>) -> El {
         if !rows.is_empty() {
             parts.push(group(rows));
         }
-        parts.extend(s.footer.map(beside));
+        parts.extend(s.footer.map(|f| beside(f, Align::End)));
         out.push(
             column(GAP, Align::Start, parts)
                 .pad(gap, 0.0, 0.0, 0.0)
@@ -222,27 +221,44 @@ pub fn picker_row<T: PartialEq + Clone + 'static>(
     )
 }
 
-/// The choice as text with a round badge, and an invisible popup over both.
+/// The choice as text with a badge, and an invisible popup over both.
 fn quiet_popup(el: El) -> El {
     let Kind::Popup(p) = &el.kind else { return el };
     let chosen = p.selected.and_then(|i| p.items.get(i)?.clone());
     let color = if p.enabled { PRIMARY } else { TERTIARY };
-    let badge = symbol("chevron.up.chevron.down", 10.5)
-        .weight(Weight::Semibold)
-        .color(color)
-        .frame(20.0, 20.0)
-        .background(ink(0.09), 10.0)
-        // The badge is taller than what counts for the row.
-        .pad(-1.25, 0.0, -1.25, 3.5);
     let look = row(
-        12.0,
-        Align::Center,
+        3.0,
+        Align::Start,
         vec![
             text(chosen.unwrap_or_default()).color(color).lines(1),
-            badge,
+            // It hangs a little below the text without making the row higher.
+            badge(color).pad(1.0, 0.0, -1.0, 2.0),
         ],
     );
-    // The menu's own text starts 10 points into the popup.
-    let over = el.pad(-3.0, -10.0, -3.0, -6.0);
+    // The menu's own text starts 11 points into the popup.
+    let over = el.pad(-1.0, -11.0, -3.0, 0.0);
     layers(Align::Start, Align::Center, vec![look, over]).natural()
+}
+
+/// The arrows AppKit puts on a popup that shows no border.
+fn badge(arrows: Color) -> El {
+    let ring = |inset: f64| {
+        let side = 16.0 - 2.0 * inset;
+        Shape::Round(rect(inset, inset, side, side), 4.0 - inset)
+    };
+    let arrow = |ends: f64, tip: f64| {
+        Op::Stroke(
+            Shape::Line(vec![point(5.25, ends), point(8.0, tip), point(10.75, ends)]),
+            arrows,
+            1.5,
+        )
+    };
+    let ops = vec![
+        Op::Fill(ring(0.0), rgba(0x0000_000d, 0xffff_ff1a)),
+        Op::Stroke(ring(0.25), rgba(0x0000_0008, 0xffff_ff00), 0.5),
+        Op::Stroke(ring(0.75), rgba(0x0000_0004, 0xffff_ff00), 0.5),
+        arrow(6.0, 3.4),
+        arrow(10.0, 12.6),
+    ];
+    canvas("", 16.0, move |_, _| ops.clone()).frame(16.0, 16.0)
 }

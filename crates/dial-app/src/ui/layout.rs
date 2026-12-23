@@ -18,6 +18,14 @@ pub trait Measure {
     fn control(&self, k: &Kind) -> Size;
     /// Device pixels per point.
     fn scale(&self) -> f64;
+    /// How much lower than the middle of a line a switch sits.
+    fn switch_drop(&self) -> f64 {
+        0.5
+    }
+    /// What a page that scrolls leaves free on both sides.
+    fn scroll_margin(&self) -> f64 {
+        0.0
+    }
 }
 
 type Dim = Option<f64>;
@@ -65,7 +73,7 @@ fn compute(el: &El, w: Dim, h: Dim, m: &dyn Measure) -> Size {
             size(w.filter(|w| w.is_finite()).unwrap_or(s.w).max(s.w), s.h)
         }
         // Lies on top of what the form shows for it.
-        Kind::Popup(p) if p.quiet => size(w.unwrap_or(0.0), 24.0),
+        Kind::Popup(p) if p.quiet => size(w.unwrap_or(0.0), 20.0),
         Kind::Spinner { .. }
         | Kind::Button(_)
         | Kind::Popup(_)
@@ -279,9 +287,9 @@ fn guide(align: Align, el: &El, s: Size, m: &dyn Measure) -> f64 {
             })
         }
         _ if align == Align::Baseline => s.h / 2.0 + 4.5,
-        // Their text has another size, or none: half a point or one lower.
-        Kind::Button(b) if align == Align::LeadingLine && b.small => s.h / 2.0 - 1.0,
-        Kind::Switch(_) | Kind::Layers { .. } if align == Align::LeadingLine => s.h / 2.0 - 0.5,
+        // Their shadow or another text size moves them down.
+        Kind::Button(_) if align == Align::LeadingLine => s.h / 2.0 - 1.0,
+        Kind::Switch(_) if align == Align::LeadingLine => s.h / 2.0 - m.switch_drop(),
         _ => s.h / 2.0,
     }
 }
@@ -609,9 +617,11 @@ fn put<'a>(
                 Kind::Scroll {
                     show: key, child, ..
                 } => {
-                    let s = size_of(child, Some(at.w), None, m);
+                    let margin = m.scroll_margin();
+                    let w = (at.w - 2.0 * margin).max(0.0);
+                    let s = size_of(child, Some(w), None, m);
                     content = size(at.w, s.h.max(at.h));
-                    let inner = rect(0.0, 0.0, at.w, s.h);
+                    let inner = rect(margin, 0.0, w, s.h);
                     put(
                         child,
                         inner,
@@ -806,9 +816,9 @@ pub mod tests {
             Align::LeadingLine,
             vec![text("Title"), button("Go", || {})],
         );
-        assert_eq!(size_of(&el, Some(300.0), None, &Fake).h, 20.0);
-        let f = frames(&el, 300.0, 20.0);
-        assert_eq!((f[0].y, f[1].y), (0.0, -4.0));
+        assert_eq!(size_of(&el, Some(300.0), None, &Fake).h, 21.0);
+        let f = frames(&el, 300.0, 21.0);
+        assert_eq!((f[0].y, f[1].y), (0.0, -3.0));
     }
 
     #[test]

@@ -329,6 +329,14 @@ pub fn draw(ops: &[Op]) {
     }
 }
 
+/// macOS 26 moved a few things by a point.
+pub fn since_26() -> bool {
+    NSProcessInfo::processInfo()
+        .operatingSystemVersion()
+        .majorVersion
+        >= 26
+}
+
 /// Sizes shared by every screen; text is measured once per wording and width.
 pub struct Meter {
     field: Retained<NSTextField>,
@@ -455,6 +463,27 @@ impl crate::ui::layout::Measure for Meter {
             return size(0.0, 0.0);
         };
         self.once(hash(&("control", key)), || super::controls::natural_size(k))
+    }
+
+    fn switch_drop(&self) -> f64 {
+        if since_26() {
+            0.5
+        } else {
+            1.5
+        }
+    }
+
+    fn scroll_margin(&self) -> f64 {
+        let mtm = super::mtm();
+        // Always visible scroll bars get room, on the other side as well.
+        if since_26() || NSScroller::preferredScrollerStyle(mtm) == NSScrollerStyle::Overlay {
+            return 0.0;
+        }
+        NSScroller::scrollerWidthForControlSize_scrollerStyle(
+            NSControlSize::Regular,
+            NSScrollerStyle::Legacy,
+            mtm,
+        )
     }
 
     fn scale(&self) -> f64 {
