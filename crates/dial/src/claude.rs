@@ -118,7 +118,7 @@ impl OAuth {
 
 /// One Claude Code installation: the default one, or an isolated
 /// CLAUDE_CONFIG_DIR used to run a profile side by side.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub config_dir: PathBuf,
     /// CLAUDE_CONFIG_DIR is set for this target.

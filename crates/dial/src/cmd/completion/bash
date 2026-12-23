@@ -1,0 +1,17 @@
+_dial() {
+  local cur="${COMP_WORDS[COMP_CWORD]}"
+  if [ "$COMP_CWORD" -eq 1 ]; then
+    COMPREPLY=( $(compgen -W "status use claude codex agy antigravity next best reload add login import ls rename edit cooldown reorder rm prune run env open show desktop remote usage tokens watch waybar keepalive follow doctor config completion version help" -- "$cur") )
+    return
+  fi
+  case "${COMP_WORDS[1]}" in
+    use|switch|u|login|rename|edit|rm|run|env|open|show|cooldown)
+      local accs=$(dial ls 2>/dev/null | awk '{print $NF ~ /@/ ? $(NF-1) : $1}' | sed 's/^●//')
+      COMPREPLY=( $(compgen -W "$accs" -- "$cur") )
+      ;;
+    next|best|add)
+      COMPREPLY=( $(compgen -W "claude codex antigravity" -- "$cur") )
+      ;;
+  esac
+}
+complete -F _dial dial

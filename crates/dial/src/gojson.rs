@@ -208,7 +208,16 @@ pub fn raw_map(data: &[u8]) -> Result<RawMap> {
 }
 
 pub fn raw<T: Serialize + ?Sized>(v: &T) -> Raw {
-    let text = to_compact(v).unwrap_or_else(|_| "null".into());
+    raw_with(v, true)
+}
+
+/// Like [`raw`], without escaping `<`, `>` and `&` (for `--json` output).
+pub fn raw_plain<T: Serialize + ?Sized>(v: &T) -> Raw {
+    raw_with(v, false)
+}
+
+fn raw_with<T: Serialize + ?Sized>(v: &T, escape_html: bool) -> Raw {
+    let text = encode(v, escape_html).unwrap_or_else(|_| "null".into());
     RawValue::from_string(text).unwrap_or_else(|_| null())
 }
 

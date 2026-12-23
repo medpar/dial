@@ -1,0 +1,51 @@
+#compdef dial
+_dial() {
+  local -a cmds
+  cmds=(
+    'status:Show status and usage'
+    'use:Switch active account'
+    'claude:Switch Claude account'
+    'codex:Switch Codex account'
+    'agy:Switch Antigravity account'
+    'next:Switch to next healthy account'
+    'best:Switch to account with most headroom'
+    'reload:Restart Antigravity or Codex app'
+    'add:Sign in a new account'
+    'login:Renew an account login'
+    'import:Import active CLI logins'
+    'ls:List saved accounts'
+    'rename:Rename an account'
+    'edit:Edit label, note, pin or color'
+    'cooldown:Pause an account temporarily'
+    'rm:Remove an account'
+    'prune:Remove accounts expired for N+ days'
+    'run:Run CLI in isolated session'
+    'env:Print shell exports for an account'
+    'open:Open side-by-side desktop window'
+    'show:Focus or open desktop window'
+    'desktop:Manage desktop app sign-ins'
+    'remote:Manage VPS remotes'
+    'usage:Fetch usage limits'
+    'tokens:Token and cost history'
+    'watch:Live terminal dashboard'
+    'keepalive:Refresh idle logins and prune expired'
+    'follow:Sync external login changes'
+    'doctor:Check installation health'
+    'config:Read or update settings'
+    'version:Print version'
+  )
+  _arguments '1:command:->cmd' '*::arg:->args'
+  case $state in
+    cmd) _describe 'command' cmds ;;
+    args)
+      case $words[1] in
+        next|best|add) compadd claude codex antigravity ;;
+        reload) compadd antigravity codex ;;
+        remote) compadd add rm ls discover status install seed use rm-account sync ;;
+        desktop) compadd status add login use where show close ;;
+        tokens) compadd sync daily models accounts apps projects machines sessions export prices plan label settings connect disconnect import-csv imports ;;
+      esac
+      ;;
+  esac
+}
+compdef _dial dial

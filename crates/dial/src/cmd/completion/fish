@@ -1,0 +1,3 @@
+complete -c dial -f -n "__fish_use_subcommand" -a "status use claude codex agy antigravity next best reload add login import ls rename edit cooldown reorder rm prune run env open show desktop remote usage tokens watch waybar keepalive follow doctor config completion version help"
+complete -c dial -f -n "__fish_seen_subcommand_from next best add" -a "claude codex antigravity"
+complete -c dial -f -n "__fish_seen_subcommand_from use login rename edit rm run env open show cooldown" -a "(dial ls --json 2>/dev/null | string match -r '\"id\": \"[^\"]+\"' | string replace -r '\"id\": \"([^\"]+)\"' '$1')"

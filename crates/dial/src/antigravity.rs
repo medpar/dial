@@ -350,6 +350,15 @@ impl Target {
         }
     }
 
+    /// Where this target keeps its credential, for display.
+    pub fn describe(&self) -> String {
+        match &self.legacy {
+            Slot::Mac(_) => "macOS Keychain (gemini)".into(),
+            Slot::Linux(_) => "Linux Secret Service (gemini)".into(),
+            Slot::File(p) => p.display().to_string(),
+        }
+    }
+
     /// The active credential: the current track's, or the other track's when
     /// the preferred one is absent.
     pub fn read(&self) -> Result<Credential> {

@@ -6,7 +6,7 @@ pub mod antigravity;
 pub mod claude;
 pub mod cmd;
 pub mod codex;
-// TODO pub mod core;
+pub mod core;
 pub mod ctx;
 pub mod desktop;
 pub mod exec;

@@ -2,12 +2,21 @@
 //! returns an error instead of exiting, so `main` is the only place that turns
 //! one into `error: …` and exit status 1.
 
+mod accounts;
+mod desktop;
+mod remote;
+mod run;
+mod status;
+mod switch;
+mod system;
 pub mod tokens;
 
-use crate::ctx::Ctx;
+use crate::core::Core;
+use crate::gojson::RawMap;
 use crate::stream::Emitter;
+use crate::vault::{Profile, Provider};
 use crate::{gojson, outln, ui};
-use anyhow::Result;
+use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -21,19 +30,70 @@ pub fn main(args: Vec<String>) {
 
 fn dispatch(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
-    let cmd = args.next().unwrap_or_default();
+    let Some(cmd) = args.next() else { return status::status(Vec::new()) };
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
-        "tokens" | "tok" | "spend" => tokens::run(rest)?,
-        "version" | "--version" | "-v" => outln!("dial {}", crate::VERSION),
-        "help" | "--help" | "-h" => ui::write_out(USAGE),
+        "status" | "st" | "s" => status::status(rest),
+        "use" | "switch" | "u" => switch::use_account(rest),
+        "claude" | "codex" | "antigravity" | "agy" | "cc" | "cx" | "ag" => {
+            let p = Provider::parse(&cmd).unwrap_or_default();
+            let Some((account, flags)) = rest.split_first() else {
+                return status::status(vec!["--provider".into(), p.to_string()]);
+            };
+            let mut args = vec![format!("{p}:{account}")];
+            args.extend_from_slice(flags);
+            switch::use_account(args)
+        }
+        "next" => switch::cycle(rest, false),
+        "best" => switch::cycle(rest, true),
+        "reload" => switch::reload(rest),
+        "add" | "new" => accounts::add(rest),
+        "login" | "relogin" => accounts::login(rest),
+        "import" => accounts::import(rest),
+        "ls" | "list" => accounts::list(rest),
+        "rename" | "mv" | "label" => accounts::rename(rest),
+        "edit" => accounts::edit(rest),
+        "cooldown" | "pause" => accounts::cooldown(rest),
+        "reorder" => accounts::reorder(rest),
+        "rm" | "remove" | "delete" => accounts::remove(rest),
+        "prune" => accounts::prune(rest),
+        "run" | "exec" => run::run(rest),
+        "env" => run::env(rest),
+        "open" | "window" => desktop::open(rest),
+        "show" | "focus" => {
+            let mut args = vec!["show".to_string()];
+            args.extend(rest);
+            desktop::desktop(args)
+        }
+        "desktop" | "app" => desktop::desktop(rest),
+        "remote" | "remotes" => remote::remote(rest),
+        "remote-agent" => remote::agent(rest),
+        "usage" => status::usage(rest),
+        "tokens" | "tok" | "spend" => tokens::run(rest),
+        "watch" | "top" => status::watch(rest),
+        "waybar" | "bar" => status::waybar(),
+        "keepalive" | "refresh" => system::keep_alive(rest),
+        "follow" => system::follow(rest),
+        "doctor" => system::doctor(rest),
+        "config" => system::config(rest),
+        "completion" => {
+            system::completion(rest.first().map_or("", String::as_str));
+            Ok(())
+        }
+        "version" | "--version" | "-v" => {
+            outln!("dial {}", crate::VERSION);
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            ui::write_out(USAGE);
+            Ok(())
+        }
         _ => {
             eprint!("unknown command {cmd:?}\n\n");
             ui::write_out(USAGE);
             std::process::exit(2);
         }
     }
-    Ok(())
 }
 
 /// A lightweight flag parser that accepts flags anywhere.
@@ -106,9 +166,55 @@ pub fn print_json<T: Serialize + ?Sized>(v: &T) -> Result<()> {
     Ok(())
 }
 
-/// A context cancelled by ctrl-c or SIGTERM.
-pub fn signal_ctx() -> Ctx {
-    Ctx::with_signals()
+/// Builds a JSON object whose members keep their own field order.
+macro_rules! object {
+    ($($k:literal: $v:expr),* $(,)?) => {
+        $crate::gojson::RawMap::from([$(($k.to_string(), $crate::gojson::raw_plain(&$v))),*])
+    };
+}
+use object;
+
+/// `{"ok": …, "message": …}` describing the outcome of an action.
+fn outcome<T>(r: &Result<T>) -> RawMap {
+    let message = r.as_ref().map_or_else(ui::error_text, |_| "ok".into());
+    object! { "ok": r.is_ok(), "message": message }
+}
+
+/// Requires at least `n` positional arguments.
+fn need(o: &Opts, n: usize, usage: &str) -> Result<()> {
+    if o.pos.len() < n {
+        bail!("usage: {usage}");
+    }
+    Ok(())
+}
+
+/// Reports a missing argument; with --stream-json as the final event, with
+/// exit status 2.
+fn need_streamed(o: &Opts, emit: &Emitter, n: usize, usage: &str) -> Result<()> {
+    let r = need(o, n, usage);
+    if let (Err(e), true) = (&r, emit.is_some()) {
+        emit.done_err(&ui::error_text(e));
+        std::process::exit(2);
+    }
+    r
+}
+
+/// With --stream-json an error becomes the final event instead of a message.
+fn streamed(emit: &Emitter, r: Result<()>) -> Result<()> {
+    if let (Err(e), true) = (&r, emit.is_some()) {
+        emit.done_err(&ui::error_text(e));
+        std::process::exit(1);
+    }
+    r
+}
+
+fn provider_arg(s: &str) -> Result<Provider> {
+    Provider::parse(s).ok_or_else(|| anyhow!("unknown provider {s:?}"))
+}
+
+/// The account named by positional argument `i`.
+fn account_arg(c: &Core, o: &Opts, i: usize) -> Result<Profile> {
+    c.vault.resolve(&o.pos[i], None)
 }
 
 #[cfg(test)]
