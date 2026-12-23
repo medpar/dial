@@ -299,9 +299,7 @@ impl BoxView {
         let this = BoxView::alloc(mtm).set_ivars(BoxState::default());
         let v: Retained<BoxView> = unsafe { msg_send![super(this), init] };
         v.setWantsLayer(true);
-        if std::env::var_os("DIAL_DUMP").is_none() {
-            v.setClipsToBounds(false);
-        }
+        v.setClipsToBounds(false);
         v.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
         v
     }
@@ -390,8 +388,21 @@ impl BoxView {
         let look = self.ivars().look.borrow();
         let Some(l) = self.layer() else { return };
         let radius = self.radius(look.radius);
+        let shaded = look.shadow.is_some() && std::env::var_os("DIAL_DUMP").is_some();
+        let say = |at: &str| {
+            if shaded {
+                eprintln!(
+                    "paint {at} clips {} masks {}",
+                    self.clipsToBounds(),
+                    l.masksToBounds()
+                );
+            }
+        };
+        say("start");
         l.setCornerRadius(radius);
+        say("radius");
         l.setCornerCurve(unsafe { kCACornerCurveContinuous });
+        say("curve");
         l.setBackgroundColor(look.fill.map(|c| paint::color(c).CGColor()).as_deref());
         match &look.border {
             Some(b) => {
@@ -400,6 +411,7 @@ impl BoxView {
             }
             None => l.setBorderWidth(0.0),
         }
+        say("border");
         match &look.shadow {
             Some(s) => {
                 l.setShadowColor(Some(&paint::color(s.color).CGColor()));
@@ -418,6 +430,11 @@ impl BoxView {
         if let Some(b) = self.ivars().blur.borrow().as_ref().and_then(|b| b.layer()) {
             b.setCornerRadius(radius);
         }
+        say("shadow");
+        // Shadows lie outside.
+        self.setClipsToBounds(false);
+        l.setMasksToBounds(false);
+        say("end");
     }
 
     /// A material casts no shadow by itself. This one stays outside of it,

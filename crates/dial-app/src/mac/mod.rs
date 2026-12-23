@@ -56,7 +56,10 @@ fn activate() {
 }
 
 fn dump_layers(v: &NSView) {
-    if let Some(l) = v.layer().filter(|l| l.shadowOpacity() > 0.0) {
+    if let Some(l) = v
+        .layer()
+        .filter(|l| l.shadowOpacity() > 0.0 || v.clipsToBounds())
+    {
         eprintln!(
             "layer {:?} {:?} clips {} masks {} opacity {} radius {} offset {:?} color {:?} path {} subs {} contents {}",
             v.class().name(),
