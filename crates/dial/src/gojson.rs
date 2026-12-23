@@ -3,7 +3,7 @@
 //! keys, and unknown fields carried through byte for byte.
 
 use anyhow::{anyhow, Result};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::error::Category;
 use serde_json::ser::{CharEscape, Formatter, Serializer};
 use serde_json::value::RawValue;
@@ -128,6 +128,13 @@ pub fn to_compact<T: Serialize + ?Sized>(v: &T) -> Result<String> {
     encode(v, true)
 }
 
+/// One line and a newline, without HTML escaping.
+pub fn to_line<T: Serialize + ?Sized>(v: &T) -> Result<String> {
+    let mut s = encode(v, false)?;
+    s.push('\n');
+    Ok(s)
+}
+
 /// Two-space indentation and a trailing newline (files and `--json` output).
 pub fn to_pretty<T: Serialize + ?Sized>(v: &T) -> Result<String> {
     let mut s = indent(&encode(v, false)?);
@@ -193,10 +200,19 @@ fn drop_nulls(v: &mut Value) {
     }
 }
 
-/// Decodes JSON text; what is cut off mid-way is reported as just that.
+/// Decodes JSON text; what is cut off mid-way is reported as just that, and
+/// what isn't JSON at all, such as a web page, by the character that gave it
+/// away.
 fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T> {
     serde_json::from_str(text).map_err(|e| match e.classify() {
         Category::Eof => anyhow!("unexpected end of JSON input"),
+        Category::Syntax if e.to_string().starts_with("expected value") => {
+            let line = text.split('\n').nth(e.line().saturating_sub(1)).unwrap_or_default();
+            match line.get(e.column().saturating_sub(1)..).and_then(|rest| rest.chars().next()) {
+                Some(c) => anyhow!("invalid character {c:?} looking for beginning of value"),
+                None => e.into(),
+            }
+        }
         _ => e.into(),
     })
 }
@@ -214,6 +230,12 @@ pub fn raw_map(data: &[u8]) -> Result<RawMap> {
     let text = String::from_utf8_lossy(data);
     let parsed: Option<RawMap> = parse(&text)?;
     Ok(parsed.unwrap_or_default())
+}
+
+/// For `deserialize_with`: a member of the wrong type falls back to its default
+/// instead of making the whole document unreadable.
+pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    Ok(T::deserialize(Value::deserialize(d)?).unwrap_or_default())
 }
 
 pub fn raw<T: Serialize + ?Sized>(v: &T) -> Raw {
@@ -268,6 +290,25 @@ pub fn is_zero_f64(n: &f64) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn floats_survive_a_round_trip() {
+        for text in ["3.9134999999999995", "0.30000000000000004", "1.7976931348623157e+308"] {
+            assert_eq!(to_compact(&from_slice::<f64>(text.as_bytes()).unwrap()).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn decoding_errors() {
+        for (text, want) in [
+            ("<html>", "invalid character '<' looking for beginning of value"),
+            ("{\"a\":\n  x}", "invalid character 'x' looking for beginning of value"),
+            ("", "unexpected end of JSON input"),
+            ("{\"a\":[1", "unexpected end of JSON input"),
+        ] {
+            assert_eq!(from_slice::<Value>(text.as_bytes()).unwrap_err().to_string(), want);
+        }
+    }
 
     #[test]
     fn numbers_and_escapes() {

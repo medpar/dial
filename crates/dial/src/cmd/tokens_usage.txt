@@ -1,0 +1,19 @@
+dial tokens — every LLM token you spent, from the apps' own logs
+
+  dial tokens [--days N]              summary (refreshes the local index first)
+  dial tokens --json [--cached]       dashboard data for the app
+  dial tokens sync [--full] [--background] [--no-remotes] [--no-official] [--stream-json]
+  dial tokens daily [--days 30]       tokens and cost per day
+  dial tokens models|accounts|apps|projects|machines [--days N]
+  dial tokens sessions [--limit 20]   most expensive sessions
+  dial tokens export [--days N]       CSV: day × provider × app × machine × account × model × project
+  dial tokens prices [--json]         list prices used for API-equivalent cost
+  dial tokens plan <account> --name "Claude Max 5x" --price 100 [--currency USD] [--since 2026-01-01] [--until …]
+  dial tokens plan <account> --none | --reset
+  dial tokens label <account> <label>
+  dial tokens assign claude|codex|antigravity|gemini <account>|none   count unattributed usage towards an account
+  dial tokens settings [--json] [--currency USD|EUR] [--remotes on|off]
+  dial tokens connect anthropic|openai   (reads an Admin API key from stdin)
+  dial tokens disconnect anthropic|openai
+  dial tokens import-csv <spend-report.csv> [--from YYYY-MM-DD --to YYYY-MM-DD]
+  dial tokens imports [rm <id>]
