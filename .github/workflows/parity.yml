@@ -24,7 +24,6 @@ jobs:
           chmod +x dial-darwin-arm64 && ditto -xk Dial-macos.zip .
           bash $GITHUB_WORKSPACE/parity/apps.sh $RUNNER_TEMP/apps && rm $RUNNER_TEMP/apps/fake
           cd $GITHUB_WORKSPACE/parity && OLD_DIAL=x NEW_DIAL=x python3 -c 'import harness; harness.certs()'
-          sudo security authorizationdb write com.apple.trust-settings.admin allow
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca/ca.pem
       - name: Compare
         working-directory: parity

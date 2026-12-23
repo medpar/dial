@@ -172,10 +172,10 @@ def snapshot(root, start, lineages):
 
 def security(home, *a, **kw):
     return subprocess.run(["/usr/bin/security", *a], env={"HOME": home, "PATH": "/usr/bin:/bin", "USER": "tester"}, capture_output=True, text=True, timeout=30, **kw)
-def keychain(home): return home + "/Library/Keychains/login.keychain-db"
+def keychain(home): return home + "/Library/Keychains/test.keychain-db"
 def new_keychain(home):
     os.makedirs(home + "/Library/Keychains", exist_ok=True); os.makedirs(home + "/Library/Preferences", exist_ok=True)
-    for a in (["create-keychain", "-p", "x"], ["list-keychains", "-d", "user", "-s"], ["default-keychain", "-d", "user", "-s"], ["unlock-keychain", "-p", "x"], ["set-keychain-settings"]):
+    for a in (["create-keychain", "-p", "x"], ["list-keychains", "-d", "user", "-s"], ["default-keychain", "-d", "user", "-s"], ["set-keychain-settings"]):
         r = security(home, *a, keychain(home))
         if r.returncode: print("keychain", a, r.stderr)
 def secrets(home, start, lineages):

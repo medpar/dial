@@ -17,7 +17,7 @@ pub struct TestHome {
     _guard: MutexGuard<'static, ()>,
 }
 
-const KEYCHAIN: &str = "Library/Keychains/login.keychain-db";
+const KEYCHAIN: &str = "Library/Keychains/test.keychain-db";
 
 fn security() -> Command {
     Command::new("/usr/bin/security")
@@ -89,7 +89,6 @@ impl TestHome {
             &["create-keychain", "-p", "test"][..],
             &["list-keychains", "-d", "user", "-s"],
             &["default-keychain", "-d", "user", "-s"],
-            &["unlock-keychain", "-p", "test"],
             &["set-keychain-settings"],
         ] {
             let done = security().args(args).arg(&file).output().unwrap();
