@@ -85,6 +85,20 @@ fn make_color(c: Color) -> Retained<NSColor> {
 
 /// SwiftUI's own colors on a blurred window, light and dark.
 fn blurred(b: Base) -> Option<(u32, u32)> {
+    if !since_26() {
+        let c = match b {
+            Base::Orange => 0xff9500,
+            Base::Red => 0xff3b30,
+            Base::Blue => 0x007aff,
+            Base::Yellow => 0xffcc00,
+            Base::Green => 0x28cd41,
+            Base::Teal => 0x59adc4,
+            Base::Purple => 0xaf52de,
+            Base::Pink => 0xff2d55,
+            _ => return None,
+        };
+        return Some((c, c));
+    }
     Some(match b {
         Base::Orange => (0xf58625, 0xff9e33),
         Base::Red => (0xf52f32, 0xff4747),

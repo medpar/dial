@@ -225,6 +225,7 @@ impl MainWindow {
         window.setAutorecalculatesKeyViewLoop(true);
         host.draw();
         self.window.beginSheet_completionHandler(&window, None);
+        self.toolbar.awake();
         *self.sheet.borrow_mut() = Some(Sheet { host, window });
     }
 
@@ -270,6 +271,14 @@ pub fn fit(w: &NSWindow, s: NSSize) {
 
 const REFRESH: &str = "refresh";
 const ADD: &str = "add";
+
+/// A symbol with alignment of its own, which AppKit doesn't brighten in dark
+/// mode.
+fn flat(i: &NSImage) -> Retained<NSImage> {
+    let i = i.copy();
+    i.setAlignmentRect(i.alignmentRect());
+    i
+}
 
 pub struct ToolState {
     /// The sidebar's button, and the sidebar.
@@ -383,9 +392,8 @@ impl Tools {
             unsafe { msg_send![NSMenuToolbarItem::alloc(mtm), initWithItemIdentifier: &*s(ADD)] };
         add.setLabel(&s("Add"));
         add.setToolTip(Some(&s("Add an account or server")));
-        add.setImage(image("plus", "Add").as_deref());
+        add.setImage(image("plus", "Add").map(|i| flat(&i)).as_deref());
         add.setShowsIndicator(true);
-        add.setBordered(true);
         add.setAutovalidates(false);
         let menu = NSMenu::new(mtm);
         let filler = Filler::new(Top::Blank, mtm);
@@ -409,6 +417,9 @@ impl Tools {
     fn follow_sidebar(&self, bar: &NSToolbar, split: &NSSplitView, side: &NSSplitViewItem) {
         let id = unsafe { NSToolbarToggleSidebarItemIdentifier };
         let toggle = bar.items().iter().find(|i| &*i.itemIdentifier() == id);
+        if let Some((t, i)) = toggle.as_ref().and_then(|t| Some((t, t.image()?))) {
+            t.setImage(Some(&flat(&i)));
+        }
         *self.ivars().toggle.borrow_mut() = toggle.map(|t| (t, side.retain()));
         self.explain_sidebar();
         unsafe {
@@ -423,7 +434,6 @@ impl Tools {
 
     fn explain_sidebar(&self) {
         if let Some((toggle, side)) = self.ivars().toggle.borrow().as_ref() {
-            toggle.setBordered(true);
             let words = if side.isCollapsed() {
                 "Show Sidebar"
             } else {
@@ -439,6 +449,13 @@ impl Tools {
         t.setDisplayMode(NSToolbarDisplayMode::IconOnly);
         t.setAllowsUserCustomization(false);
         t
+    }
+
+    fn awake(&self) {
+        self.ivars().add.setEnabled(true);
+        if let Some((toggle, _)) = self.ivars().toggle.borrow().as_ref() {
+            toggle.setEnabled(true);
+        }
     }
 
     fn loading(&self, on: bool) {

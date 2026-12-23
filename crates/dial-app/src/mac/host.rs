@@ -6,7 +6,7 @@ use super::paint::{self, Meter, TEXT_PADDING};
 use super::views::*;
 use crate::rt;
 use crate::ui::el::*;
-use crate::ui::layout::{place, size_of, tag, Placed};
+use crate::ui::layout::{place, size_of, tag, Measure, Placed};
 use crate::ui::screen::Screen;
 use crate::ui::style::{point, size, Point, Rect, Size};
 use block2::RcBlock;
@@ -339,7 +339,8 @@ impl Host {
                 }
             }
             (Native::Label(v, was), Kind::Text(t)) => {
-                if was.as_ref() != Some(t) {
+                let changed = was.as_ref() != Some(t);
+                if changed {
                     if t.soft && was.as_ref().is_some_and(|w| w.string() != t.string()) {
                         cross_fade(v);
                     }
@@ -349,9 +350,13 @@ impl Host {
                     v.setAttributedStringValue(&paint::attributed(t));
                     *was = Some(t.clone());
                 }
-                if moved {
+                if moved || changed {
                     // A point more than measured, or rounding could cut it off.
-                    let slack = 1.0;
+                    let mut slack = 1.0;
+                    if t.lines == Some(1) && p.frame.w < self.meter.text(t, None).w {
+                        // It is shortened once more, so for the same room.
+                        slack += p.el.room(p.frame.w) - p.frame.w;
+                    }
                     let mut f = frame;
                     f.origin.x -= TEXT_PADDING
                         + match t.align {

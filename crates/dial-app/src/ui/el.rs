@@ -733,6 +733,13 @@ impl El {
         }
     }
 
+    /// The most room this was offered when it came out `w` wide.
+    pub fn room(&self, w: f64) -> f64 {
+        let sizes = self.sizes.borrow();
+        let same = sizes.iter().filter(|s| s.2.w == w);
+        same.filter_map(|s| s.0).fold(w, f64::max)
+    }
+
     pub fn keyed(mut self, key: impl Into<String>) -> El {
         self.key = Some(key.into());
         self
