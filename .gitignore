@@ -6,3 +6,4 @@
 macos/.build/
 macos/.swiftpm/
 /dial
+/target/
