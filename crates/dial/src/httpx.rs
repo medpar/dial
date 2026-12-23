@@ -7,6 +7,7 @@ use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::fmt;
 use std::io::Read;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -128,7 +129,7 @@ pub fn send<B: Serialize + ?Sized>(
     ctx.check()?;
     let method = reqwest::Method::from_bytes(method.as_bytes())?;
     let mut req = client()?
-        .request(method.clone(), url)
+        .request(method.clone(), endpoint(url).as_ref())
         .header("Accept", "application/json")
         .headers(header_map(headers)?);
     if let Some(b) = body {
@@ -142,6 +143,16 @@ pub fn send<B: Serialize + ?Sized>(
         return Err(StatusError { status, code, body, retry_after: parse_retry_after(&retry) }.into());
     }
     Ok(data)
+}
+
+/// Where `url` is served from: debug builds, and so tests, can answer every
+/// request from a local server.
+fn endpoint(url: &str) -> Cow<'_, str> {
+    #[cfg(debug_assertions)]
+    if let Ok(base) = std::env::var("DIAL_TEST_ENDPOINT") {
+        return url.replacen("https://", &format!("{base}/"), 1).into();
+    }
+    url.into()
 }
 
 fn title(s: &str) -> String {

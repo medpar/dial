@@ -3,6 +3,9 @@
 #![allow(dead_code)]
 
 use dial::fsutil;
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -13,7 +16,7 @@ pub struct TestHome {
     _guard: MutexGuard<'static, ()>,
 }
 
-const CLEARED: [&str; 8] = [
+const CLEARED: [&str; 9] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "DIAL_HOME",
@@ -22,6 +25,7 @@ const CLEARED: [&str; 8] = [
     "DIAL_ANTIGRAVITY_DESKTOP_DATA",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
+    "DIAL_TEST_ENDPOINT",
 ];
 
 impl TestHome {
@@ -70,4 +74,48 @@ impl Drop for TestHome {
 
 pub fn read(p: impl AsRef<Path>) -> String {
     std::fs::read_to_string(p.as_ref()).unwrap_or_else(|e| panic!("{}: {e}", p.as_ref().display()))
+}
+
+/// A request a test server received.
+pub struct Request {
+    /// Host and path, e.g. "auth.openai.com/oauth/token".
+    pub url: String,
+    /// The bearer token.
+    pub token: String,
+    pub body: Value,
+}
+
+/// Answers every request dial makes with `handler`'s (status, body) for as
+/// long as the test runs.
+pub fn serve(mut handler: impl FnMut(Request) -> (u16, String) + Send + 'static) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::env::set_var("DIAL_TEST_ENDPOINT", format!("http://{addr}"));
+    std::env::set_var("NO_PROXY", "127.0.0.1");
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = BufReader::new(conn.unwrap());
+            let mut line = String::new();
+            conn.read_line(&mut line).unwrap();
+            let path = line.split(' ').nth(1).unwrap_or("/");
+            let mut req = Request { url: path[1..].into(), token: String::new(), body: Value::Null };
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                conn.read_line(&mut header).unwrap();
+                let Some((name, value)) = header.trim().split_once(": ") else { break };
+                match name.to_lowercase().as_str() {
+                    "authorization" => req.token = value.trim_start_matches("Bearer ").into(),
+                    "content-length" => length = value.parse().unwrap(),
+                    _ => {}
+                }
+            }
+            let mut body = vec![0; length];
+            conn.read_exact(&mut body).unwrap();
+            req.body = serde_json::from_slice(&body).unwrap_or_default();
+            let (status, text) = handler(req);
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", text.len());
+            conn.get_mut().write_all((head + &text).as_bytes()).unwrap();
+        }
+    });
 }

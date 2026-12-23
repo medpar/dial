@@ -43,7 +43,7 @@ impl Core {
         Ok((self.enrich_claude(ctx, p, &o), created))
     }
 
-    pub(super) fn store_claude(
+    pub fn store_claude(
         &self,
         o: &OAuth,
         raw_acct: Option<&Raw>,
