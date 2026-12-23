@@ -382,6 +382,7 @@ fn spend_reports() {
 #[test]
 fn anthropic_history_downloads_once() {
     let home = home();
+    home.keychain();
     let urls = Arc::new(Mutex::new(Vec::new()));
     let seen = urls.clone();
     let today = Time::now().unix().div_euclid(86_400);
@@ -451,7 +452,8 @@ fn anthropic_history_downloads_once() {
 
 #[test]
 fn rejected_keys() {
-    let _home = home();
+    let home = home();
+    home.keychain();
     serve(|_| {
         (
             401,

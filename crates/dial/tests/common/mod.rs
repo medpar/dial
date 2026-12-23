@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 
 static ENV: Mutex<()> = Mutex::new(());
@@ -14,6 +15,12 @@ static ENV: Mutex<()> = Mutex::new(());
 pub struct TestHome {
     pub root: PathBuf,
     _guard: MutexGuard<'static, ()>,
+}
+
+const KEYCHAIN: &str = "Library/Keychains/login.keychain-db";
+
+fn security() -> Command {
+    Command::new("/usr/bin/security")
 }
 
 const CLEARED: [&str; 9] = [
@@ -68,6 +75,29 @@ impl TestHome {
         p
     }
 
+    /// Gives this home a login keychain of its own on a Mac, for tests that
+    /// save secrets. `security` finds it through HOME.
+    pub fn keychain(&self) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        for dir in ["Library/Keychains", "Library/Preferences"] {
+            std::fs::create_dir_all(self.path(dir)).unwrap();
+        }
+        let file = self.path(KEYCHAIN);
+        for args in [
+            &["create-keychain", "-p", "test"][..],
+            &["list-keychains", "-d", "user", "-s"],
+            &["default-keychain", "-d", "user", "-s"],
+            &["unlock-keychain", "-p", "test"],
+            &["set-keychain-settings"],
+        ] {
+            let done = security().args(args).arg(&file).output().unwrap();
+            let why = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "security {args:?}: {why}");
+        }
+    }
+
     /// Installs an executable shell script.
     pub fn script(&self, rel: &str, body: &str) -> PathBuf {
         let p = self.root.join(rel);
@@ -78,6 +108,10 @@ impl TestHome {
 
 impl Drop for TestHome {
     fn drop(&mut self) {
+        let keychain = self.path(KEYCHAIN);
+        if keychain.exists() {
+            let _ = security().arg("delete-keychain").arg(keychain).output();
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

@@ -30,7 +30,7 @@ dial (Rust)                                             crates/dial, one binary
 
 ### Files shared with older versions
 
-v1 was written in Go and Swift. v2 reads and writes the same files byte for byte where another program or version may read them: JSON in `~/.dial`, the token index and server caches (Go's `gob` encoding, `tokens/gob.rs`), and the app's `UserDefaults`. Going back to v1.2.3 works. A v2 `dial` also talks to servers that still run v1, and the other way around.
+v1 was written in Go and Swift. v2 reads and writes the same files in the same formats: JSON in `~/.dial`, the token index and server caches (Go's `gob` encoding, `tokens/gob.rs`), and the app's `UserDefaults`. Going back to v1.2.3 works. A v2 `dial` also talks to servers that still run v1, and the other way around.
 
 ## Auth Health & Single-Refresher Rules
 
