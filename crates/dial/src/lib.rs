@@ -13,6 +13,7 @@ pub mod exec;
 pub mod fsutil;
 pub mod gojson;
 pub mod httpx;
+pub mod jsonscan;
 pub mod jwt;
 pub mod keychain;
 pub mod lock;

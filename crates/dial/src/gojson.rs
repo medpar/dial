@@ -2,9 +2,9 @@
 //! looked: two-space indentation, whole floats without a fraction, sorted map
 //! keys, and unknown fields carried through byte for byte.
 
+use crate::jsonscan;
 use anyhow::{anyhow, Result};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
-use serde_json::error::Category;
 use serde_json::ser::{CharEscape, Formatter, Serializer};
 use serde_json::value::RawValue;
 use serde_json::Value;
@@ -215,33 +215,18 @@ fn drop_nulls(v: &mut Value) {
     }
 }
 
-/// Decodes JSON text; what is cut off mid-way is reported as just that, and
-/// what isn't JSON at all, such as a web page, by the character that gave it
-/// away.
-fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T> {
-    serde_json::from_str(text).map_err(|e| match e.classify() {
-        Category::Eof => anyhow!("unexpected end of JSON input"),
-        Category::Syntax if e.to_string().starts_with("expected value") => {
-            let line = text
-                .split('\n')
-                .nth(e.line().saturating_sub(1))
-                .unwrap_or_default();
-            match line
-                .get(e.column().saturating_sub(1)..)
-                .and_then(|rest| rest.chars().next())
-            {
-                Some(c) => anyhow!("invalid character {c:?} looking for beginning of value"),
-                None => e.into(),
-            }
-        }
-        _ => e.into(),
+/// Decodes JSON text that stands for `data`.
+fn parse<'a, T: Deserialize<'a>>(text: &'a str, data: &[u8]) -> Result<T> {
+    serde_json::from_str(text).map_err(|e| match jsonscan::error(data) {
+        Some(why) => anyhow!(why),
+        None => e.into(),
     })
 }
 
 /// Decodes a typed document. `null` members count as absent, so every field
 /// with a default accepts both. Types holding raw values need [`raw_map`].
 pub fn from_slice<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
-    let mut v: Value = parse(&String::from_utf8_lossy(data))?;
+    let mut v: Value = parse(&String::from_utf8_lossy(data), data)?;
     drop_nulls(&mut v);
     Ok(T::deserialize(v)?)
 }
@@ -249,7 +234,7 @@ pub fn from_slice<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
 /// Decodes an object, keeping each value's text.
 pub fn raw_map(data: &[u8]) -> Result<RawMap> {
     let text = String::from_utf8_lossy(data);
-    let parsed: Option<RawMap> = parse(&text)?;
+    let parsed: Option<RawMap> = parse(&text, data)?;
     Ok(parsed.unwrap_or_default())
 }
 
@@ -276,7 +261,7 @@ fn raw_with<T: Serialize + ?Sized>(v: &T, escape_html: bool) -> Raw {
 }
 
 pub fn raw_text(text: &str) -> Result<Raw> {
-    parse(text)
+    parse(text, text.as_bytes())
 }
 
 pub fn null() -> Raw {

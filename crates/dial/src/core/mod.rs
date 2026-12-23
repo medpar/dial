@@ -16,7 +16,7 @@ mod usage;
 
 pub use claude::outdated_claude_cli;
 pub use creds::{ClaudeCreds, Secret};
-pub use desktop::{DesktopAccount, DesktopStatus, ReloadResult, SigninOptions, Where};
+pub use desktop::{AlreadyMain, DesktopAccount, DesktopStatus, ReloadResult, SigninOptions, Where};
 pub use identity::LiveProbe;
 pub use importers::ImportResult;
 pub use login::LoginOptions;

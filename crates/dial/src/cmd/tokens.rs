@@ -15,6 +15,7 @@ use serde_json::json;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -283,8 +284,13 @@ fn thousands(v: f64) -> String {
     out
 }
 
+/// What isn't a number counts as 0, and one that is too large as the largest.
 fn number(s: &str) -> i64 {
-    s.parse().unwrap_or(0)
+    s.parse().unwrap_or_else(|e: ParseIntError| match e.kind() {
+        IntErrorKind::PosOverflow => i64::MAX,
+        IntErrorKind::NegOverflow => i64::MIN,
+        _ => 0,
+    })
 }
 
 /// The first day to include for --days N; 0 is all time.
@@ -534,7 +540,7 @@ fn sessions(o: &Opts) -> Result<()> {
     let d = dashboard(o);
     let zone = Zone::local();
     let cutoff = match number(o.get("days")) {
-        n if n > 0 => zone.days_before(Time::now().unix(), n),
+        n if n > 0 => zone.days_before(Time::now().unix(), n.min(1_000_000)),
         _ => i64::MIN,
     };
     let limit = match number(o.get("limit")) {

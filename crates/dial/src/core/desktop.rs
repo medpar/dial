@@ -14,6 +14,7 @@ use crate::{exec, fsutil, paths, procs, tokens, ui};
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use std::collections::BTreeSet;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -71,6 +72,22 @@ pub struct Where {
 fn no_path(p: &Path) -> bool {
     p.as_os_str().is_empty()
 }
+
+/// The user signed in with the account the main window already has.
+#[derive(Debug)]
+pub struct AlreadyMain(pub DesktopAccount);
+
+impl fmt::Display for AlreadyMain {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "{} is already the main window's account; sign in with a different account",
+            self.0.label
+        )
+    }
+}
+
+impl std::error::Error for AlreadyMain {}
 
 /// Tunes [`Core::add_claude_desktop`].
 pub struct SigninOptions<'a> {
@@ -457,8 +474,11 @@ impl Core {
         // Each login lives in one place, so a second one for the main window's
         // account is redundant.
         if main_account().as_ref() == Some(&account) {
-            let label = self.desktop_account(&account).label;
-            bail!("{label} is already the main window's account; sign in with a different account");
+            return Err(AlreadyMain(DesktopAccount {
+                live: true,
+                ..self.desktop_account(&account)
+            })
+            .into());
         }
         Ok(account)
     }

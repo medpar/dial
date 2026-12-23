@@ -117,7 +117,7 @@ pub fn import(args: Vec<String>) -> Result<()> {
         results.extend(c.import_live(&ctx));
     }
     if o.json() {
-        return print_json(&results);
+        return print_json(&results.iter().map(raw).collect::<Vec<_>>());
     }
     if results.is_empty() {
         outln!("Nothing to import. Sign in with `dial add claude|codex|antigravity`.");

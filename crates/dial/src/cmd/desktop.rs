@@ -2,7 +2,7 @@
 
 use super::status::{provider_title, DesktopInfo};
 use super::{account_arg, need, object, outcome, print_json, streamed, switch, Opts};
-use crate::core::{Core, DesktopAccount, SigninOptions};
+use crate::core::{AlreadyMain, Core, SigninOptions};
 use crate::ctx::Ctx;
 use crate::desktop::claude_slice;
 use crate::gojson::{raw, raw_plain};
@@ -175,9 +175,9 @@ fn add(c: &Core, o: &Opts, emit: &Emitter) -> Result<()> {
     };
     let r = c.add_claude_desktop(&Ctx::with_signals(), &opt);
     if o.json() && !emit.is_some() {
-        let none = DesktopAccount::default();
         let mut m = outcome(&r);
-        m.append(&mut object! { "account": r.as_ref().unwrap_or(&none) });
+        let account = r.or_else(|e| e.downcast::<AlreadyMain>().map(|e| e.0));
+        m.append(&mut object! { "account": account.unwrap_or_default() });
         return print_json(&m);
     }
     let acct = r?;
