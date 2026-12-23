@@ -26,11 +26,9 @@ jobs:
           ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial
       - run: crates/dial-app/fixtures/retina.sh shots
       - run: |
-          for mode in light dark; do
-            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $([ $mode = dark ] && echo true || echo false)"
-            sleep 2; mkdir -p shots/$mode; target/release/probe shots/$mode
-          done
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          crates/dial-app/fixtures/roll.sh $RUNNER_TEMP/Dial shots/old
+          crates/dial-app/fixtures/roll.sh target/release/dial-app shots/new
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.os }}", path: shots }
-# again

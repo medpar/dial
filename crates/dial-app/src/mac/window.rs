@@ -273,34 +273,63 @@ const REFRESH: &str = "refresh";
 const ADD: &str = "add";
 
 pub struct ToolState {
-    toggle: Retained<ToolButton>,
-    refresh: Retained<ToolButton>,
+    toggle: Retained<NSButton>,
+    refresh: Retained<NSButton>,
     items: [(&'static str, Retained<NSToolbarItem>); 3],
     side: RefCell<Option<Retained<NSSplitViewItem>>>,
     _keep: (Retained<Target>, Retained<Filler>),
 }
 
-/// Buttons for the toolbar that don't blend with the sidebar below them.
-macro_rules! tool {
-    ($name:ident, $kind:ty, $class:literal) => {
-        define_class!(
-            #[unsafe(super($kind))]
-            #[thread_kind = MainThreadOnly]
-            #[name = $class]
-            struct $name;
+define_class!(
+    /// Holds a button of the toolbar. In a box AppKit doesn't disable it below
+    /// a sheet, which would dim it twice.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "DialToolBox"]
+    struct ToolBox;
 
-            impl $name {
-                #[unsafe(method(allowsVibrancy))]
-                fn vibrant(&self) -> bool {
-                    false
-                }
+    impl ToolBox {
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn moved(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidMoveToWindow];
             }
-        );
-    };
-}
+            self.flatten();
+        }
 
-tool!(ToolButton, NSButton, "DialToolButton");
-tool!(ToolMenu, NSPopUpButton, "DialToolMenu");
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn changed(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidChangeEffectiveAppearance];
+            }
+            self.flatten();
+        }
+    }
+);
+
+impl ToolBox {
+    /// Keeps the symbol from blending with the sidebar and the title bar.
+    fn flatten(&self) {
+        let (plain, strong) = unsafe {
+            (
+                [NSAppearanceNameAqua, NSAppearanceNameDarkAqua],
+                [
+                    NSAppearanceNameAccessibilityHighContrastAqua,
+                    NSAppearanceNameAccessibilityHighContrastDarkAqua,
+                ],
+            )
+        };
+        let names = NSArray::from_slice(&[plain, strong].concat());
+        let best = self
+            .effectiveAppearance()
+            .bestMatchFromAppearancesWithNames(&names)
+            .filter(|n| plain.contains(&&**n))
+            .and_then(|n| NSAppearance::appearanceNamed(&n));
+        for v in self.subviews().iter() {
+            v.setAppearance(best.as_deref());
+        }
+    }
+}
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -364,8 +393,6 @@ fn dress(b: &NSButton, name: &str, label: &str) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&s(name), Some(&s(label)))
 }
 
-/// A button as an item. The box around it keeps AppKit from disabling it
-/// below a sheet, which would dim it twice.
 fn tool_item(
     id: &str,
     label: &str,
@@ -374,7 +401,7 @@ fn tool_item(
     frame: NSRect,
     mtm: MainThreadMarker,
 ) -> Retained<NSToolbarItem> {
-    let v = NSView::new(mtm);
+    let v: Retained<ToolBox> = unsafe { msg_send![ToolBox::alloc(mtm), init] };
     v.setFrameSize(NSSize::new(width, 28.0));
     let sides = [
         v.widthAnchor().constraintEqualToConstant(width),
@@ -393,8 +420,8 @@ fn tool_item(
 impl Tools {
     fn new(ui: &Rc<Window>, mtm: MainThreadMarker) -> Retained<Tools> {
         let s = NSString::from_str;
-        let button = || -> Retained<ToolButton> {
-            let b: Retained<ToolButton> = unsafe { msg_send![ToolButton::alloc(mtm), init] };
+        let button = || {
+            let b = NSButton::new(mtm);
             b.setButtonType(NSButtonType::MomentaryPushIn);
             b
         };
@@ -422,9 +449,8 @@ impl Tools {
         });
         target.wire(&refresh);
 
-        let add: Retained<ToolMenu> = unsafe {
-            msg_send![ToolMenu::alloc(mtm), initWithFrame: NSRect::ZERO, pullsDown: true]
-        };
+        let add =
+            NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, true);
         add.setToolTip(Some(&s("Add an account or server")));
         let plus = dress(&add, "plus", "Add");
         add.addItemWithTitle(&s(""));
@@ -441,21 +467,15 @@ impl Tools {
         }
 
         let items = [
-            (
-                SIDEBAR,
-                "Sidebar",
-                &**toggle as &NSButton,
-                33.5,
-                bounds(-6.5, 46.0),
-            ),
+            (SIDEBAR, "Sidebar", &*toggle, 33.5, bounds(-6.5, 46.0)),
             (
                 REFRESH,
                 "Refresh Usage",
-                &**refresh,
+                &*refresh,
                 27.5,
                 bounds(-6.5, 40.0),
             ),
-            (ADD, "Add", &***add, 48.0, bounds(-5.0, 58.0)),
+            (ADD, "Add", &**add, 48.0, bounds(-5.0, 58.0)),
         ]
         .map(|(id, label, b, width, frame)| (id, tool_item(id, label, b, width, frame, mtm)));
         let this = Tools::alloc(mtm).set_ivars(ToolState {
