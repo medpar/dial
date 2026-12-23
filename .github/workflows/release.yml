@@ -5,7 +5,6 @@ on:
   push:
     tags: ["v*"]
     branches: [claude/ecstatic-pascal-xxymjm]
-    paths: [.github/workflows/release.yml, scripts/**]
 jobs:
   linux:
     strategy:
@@ -40,6 +39,10 @@ jobs:
           file dist/Dial.app/Contents/*/*
           codesign --verify --deep --strict dist/Dial.app
           dist/Dial.app/Contents/Helpers/dial version
+          # Another SDK would change how the app looks.
+          for arch in arm64 x86_64; do
+            vtool -arch $arch -show-build dist/Dial.app/Contents/MacOS/Dial | grep "sdk 14.0"
+          done
           cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
