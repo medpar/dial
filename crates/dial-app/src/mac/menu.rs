@@ -1,5 +1,6 @@
 //! Menus and controls that call closures.
 
+use super::paint;
 use crate::ui::el::{Action, MenuFn, MenuItem};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -175,7 +176,14 @@ pub fn build(items: Vec<MenuItem>, mtm: MainThreadMarker) -> Retained<NSMenu> {
 
 /// Opens a menu below `view`.
 pub fn drop_down(items: Vec<MenuItem>, view: &NSView) {
-    let below = view.bounds().size.height / 2.0 + 17.0;
+    // Before macOS 26, SwiftUI's menus keep more distance in a popover.
+    let popover = view.window().is_some_and(|w| !w.canBecomeMainWindow());
+    let gap = if popover && !paint::since_26() {
+        19.0
+    } else {
+        17.0
+    };
+    let below = view.bounds().size.height / 2.0 + gap;
     build(items, view.mtm()).popUpMenuPositioningItem_atLocation_inView(
         None,
         NSPoint::new(0.0, below),

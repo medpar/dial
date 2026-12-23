@@ -55,7 +55,39 @@ fn activate() {
     app().activateIgnoringOtherApps(true);
 }
 
+/// Temporary: what happens to wheel events.
+pub fn trace(s: &str) {
+    static ON: std::sync::OnceLock<Option<Instant>> = std::sync::OnceLock::new();
+    if let Some(t) = ON.get_or_init(|| std::env::var_os("DIAL_TRACE").map(|_| Instant::now())) {
+        eprintln!("trace {:.3} {s}", t.elapsed().as_secs_f64());
+    }
+}
+
+fn trace_events() {
+    let b = RcBlock::new(|e: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+        let ev = unsafe { e.as_ref() };
+        let w = ev.window(mtm());
+        let hit = w.as_ref().and_then(|w| w.contentView()).and_then(|v| {
+            let v = unsafe { v.superview() }.unwrap_or(v);
+            v.hitTest(ev.locationInWindow())
+        });
+        trace(&format!(
+            "event {:?} {:.3} at {:?} hit {:?}",
+            ev.r#type(),
+            ev.timestamp(),
+            ev.locationInWindow(),
+            hit.map(|v| v.class().name().to_owned())
+        ));
+        e.as_ptr()
+    });
+    let mask = NSEventMask::ScrollWheel | NSEventMask::MouseMoved;
+    std::mem::forget(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &b) });
+}
+
 pub fn run() {
+    if std::env::var_os("DIAL_TRACE").is_some() {
+        trace_events();
+    }
     let args: Vec<String> = std::env::args().collect();
     let app = app();
     // Helper modes for the dial CLI and the installer; no window ever opens.

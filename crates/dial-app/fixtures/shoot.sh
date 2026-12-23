@@ -181,4 +181,19 @@ tap 400 220 right; shot tokens-row-menu 1.5
 code 53
 quit
 
+# Temporary: where do wheel events go?
+for b in "$bin" ${RELEASE_BIN:-}; do
+  cp "$b" "$app/Contents/MacOS/Dial"; codesign --force --deep --sign - "$app" 2>/dev/null
+  for n in 1 2 3; do
+    echo "trace == $(basename "$b") $n" >>"$out/app.log"
+    WAIT=8 launch DIAL_OPEN_MANAGER=tokens DIAL_TRACE=1
+    menu 'set frontmost to true'
+    menu 'set position of window 1 to {60, 30}'
+    menu 'set size of window 1 to {900, 980}'
+    sleep 2
+    tap 600 500 wheel 9; sleep 2
+    quit
+  done
+done
+
 ls "$out"

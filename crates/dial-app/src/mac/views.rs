@@ -606,6 +606,16 @@ define_class!(
                 clip.setFrame(self.bounds());
             }
         }
+
+        #[unsafe(method(scrollWheel:))]
+        fn trace_wheel(&self, e: &NSEvent) {
+            let y = || self.contentView().bounds().origin.y;
+            let a = y();
+            unsafe {
+                let _: () = msg_send![super(self), scrollWheel: e];
+            }
+            super::trace(&format!("scroller {:.3} dy {} y {a} -> {}", e.timestamp(), e.scrollingDeltaY(), y()));
+        }
     }
 );
 

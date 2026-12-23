@@ -160,6 +160,12 @@ impl Host {
     }
 
     pub fn draw(self: &Rc<Self>) {
+        let t = std::time::Instant::now();
+        self.draw_now();
+        super::trace(&format!("draw {:.1} ms", t.elapsed().as_secs_f64() * 1e3));
+    }
+
+    fn draw_now(self: &Rc<Self>) {
         self.pending.set(false);
         let scale = self.view.window().map(|w| w.backingScaleFactor());
         self.meter.scale.set(scale.unwrap_or(2.0).max(1.0));
