@@ -435,7 +435,7 @@ impl SideCell {
         let (icon, text) = p.ink.get();
         let plain = icon == PRIMARY;
         let back = self.window().is_some_and(|w| !w.isKeyWindow());
-        let icon = if lit && plain { WHITE } else { deep(icon) };
+        let icon = if lit && plain { WHITE } else { deep_icon(icon) };
         let text = match text {
             _ if lit => WHITE,
             PRIMARY if plain && back => HEADING,
@@ -522,18 +522,28 @@ impl SideCell {
 /// Inks as SwiftUI blends them with the sidebar.
 fn deep(c: Color) -> Color {
     match c {
-        PRIMARY => rgb(0x000000, 0xf3f3f3),
-        SECONDARY => rgb(0x666666, 0xa1a1a1),
+        PRIMARY => rgb(0x4a4a4a, 0xebebeb),
+        SECONDARY => rgb(0x757575, 0xb4b4b4),
         TERTIARY => HEADING,
         c => c,
     }
 }
 
-const HEADING: Color = rgb(0xa6a6a6, 0x565656);
+fn deep_icon(c: Color) -> Color {
+    match c {
+        PRIMARY => PLAIN_ICON,
+        SECONDARY | TERTIARY => PALE_ICON,
+        c => c,
+    }
+}
+
+const HEADING: Color = rgb(0xb6b6b6, 0x797979);
+const PLAIN_ICON: Color = rgb(0x0a7aff, 0x1a94ff);
+const PALE_ICON: Color = rgb(0x757575, 0x9e9e9f);
 
 /// From the edge of a row: the middle of its icon, its text, its far end.
-const ICON: f64 = 29.0;
-const TEXT: f64 = 46.0;
+const ICON: f64 = 26.0;
+const TEXT: f64 = 40.0;
 const EDGE: f64 = 16.0;
 const DOT: f64 = 7.0;
 

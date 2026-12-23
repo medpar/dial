@@ -60,12 +60,15 @@ fn compute(el: &El, w: Dim, h: Dim, m: &dyn Measure) -> Size {
             size(w, if w.is_finite() { (c.height)(w) } else { 0.0 })
         }
         Kind::Field(_) => size(w.unwrap_or(120.0), m.control(&el.kind).h),
+        Kind::Segments(_) => {
+            let s = m.control(&el.kind);
+            size(w.filter(|w| w.is_finite()).unwrap_or(s.w).max(s.w), s.h)
+        }
         // Lies on top of what the form shows for it.
         Kind::Popup(p) if p.quiet => size(w.unwrap_or(0.0), 24.0),
         Kind::Spinner { .. }
         | Kind::Button(_)
         | Kind::Popup(_)
-        | Kind::Segments(_)
         | Kind::Switch(_)
         | Kind::DayPicker(_) => m.control(&el.kind),
         Kind::Panel { child, .. } => size_of(child, w, h, m),

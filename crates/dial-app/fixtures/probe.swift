@@ -46,11 +46,21 @@ struct Page: View {
                 TextField("x", text: .constant("abc")).textFieldStyle(.roundedBorder).frame(width: 60)
                 ProgressView().controlSize(.small)
             }.padding()
+            Picker("Range", selection: $a) { Text("7D").tag(1); Text("30D").tag(2); Text("All").tag(3) }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 380)
+            HStack(spacing: 8) {
+                Text("Over time")
+                Picker("M", selection: $a) { Text("Tokens").tag(1); Text("Cost").tag(2) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Picker("P", selection: $a) { Text("By provider").tag(1); Text("By model").tag(2) }.labelsHidden().fixedSize()
+                Menu("From SSH Config") { Button("x") {} }.fixedSize()
+                Toggle("", isOn: $on).toggleStyle(.switch).labelsHidden()
+            }.controlSize(.small)
+            HStack { Picker("P", selection: $a) { Text("Regular").tag(1); Text("By model").tag(2) }.labelsHidden().fixedSize(); Button("Cancel") {}; Button("Save") {}.keyboardShortcut(.defaultAction)
+                DatePicker("", selection: .constant(Date()), displayedComponents: .date).labelsHidden(); SecureField("k", text: .constant("")).textFieldStyle(.roundedBorder).frame(width: 90) }
         }.frame(width: 640)
     }
 }
 func dump(_ v: NSView, _ depth: Int) {
-    var s = String(repeating: "  ", count: depth) + "\(type(of: v)) \(v.frame) intrinsic \(v.intrinsicContentSize)"
+    var s = String(repeating: "  ", count: depth) + "\(type(of: v)) \(v.frame) intrinsic \(v.intrinsicContentSize) insets \(v.alignmentRectInsets) flipped \(v.isFlipped) base \(v.firstBaselineOffsetFromTop)"
     if let c = v as? NSControl { s += " size \(c.controlSize.rawValue) font \(c.font?.pointSize ?? 0)" }
     if let b = v as? NSButton {
         s += " title '\(b.title)' bezel \(b.bezelStyle.rawValue) bordered \(b.isBordered) hover \(b.showsBorderOnlyWhileMouseInside) pos \(b.imagePosition.rawValue) hugs \(b.imageHugsTitle) image \(b.image?.size ?? .zero) tint \(String(describing: b.contentTintColor)) sym \(String(describing: b.symbolConfiguration)) insets \(b.alignmentRectInsets)"
@@ -84,6 +94,13 @@ for bezel in [1, 2, 5, 6, 7, 11, 12, 13, 14, 15] as [UInt] {
         add(p, 10 + Double(i) * 120)
     }
     let s = NSSwitch(); s.controlSize = [.mini, .small, .regular][Int(bezel) % 3]; add(s, 390)
+    y += 34
+}
+for size in [NSControl.ControlSize.small, .regular] {
+    let p = NSPopUpButton(frame: .zero, pullsDown: false); p.addItems(withTitles: ["By provider"]); p.controlSize = size; p.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)); add(p, 10)
+    let s = NSSegmentedControl(labels: ["Tokens", "Cost"], trackingMode: .selectOne, target: nil, action: nil); s.segmentDistribution = .fillEqually; s.controlSize = size; s.font = p.font; add(s, 140)
+    let b = NSButton(title: "Edit", target: nil, action: nil); b.controlSize = size; b.font = p.font; add(b, 280)
+    let q = NSPopUpButton(frame: .zero, pullsDown: true); q.addItems(withTitles: ["Menu"]); q.controlSize = size; q.font = p.font; add(q, 340)
     y += 34
 }
 w2.makeKeyAndOrderFront(nil)

@@ -391,7 +391,8 @@ impl TokensPage {
                     Metric::ALL.iter().position(|m| *m == metric).unwrap_or(0),
                     with!(me => move |i| me.save(METRIC, Metric::ALL[i].id())),
                 )
-                .small(),
+                .small()
+                .natural(),
                 picker(
                     "Group by",
                     groups,

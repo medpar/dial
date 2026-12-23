@@ -13,8 +13,9 @@ const GAP: f64 = 10.0;
 /// Inside a box, around each row.
 const ROW: f64 = 10.0;
 
-const BOX: Color = rgba(0x0000_0008, 0xffff_ff08);
-const LINE: Color = rgba(0x0000_000d, 0xffff_ff0d);
+const BOX: Color = rgba(0x0000_0004, 0xffff_ff04);
+const EDGE: Color = rgba(0x0000_000f, 0xffff_ff1e);
+const LINE: Color = rgba(0x0000_000c, 0xffff_ff0c);
 
 #[derive(Default)]
 pub struct Section {
@@ -99,7 +100,7 @@ pub fn form_page(sections: Vec<Section>, height: Option<f64>) -> El {
         Some(h) => form_of_height(sections, h),
         None => form(sections).wide(Align::Start),
     };
-    form.background(WINDOW_BACKGROUND, 0.0)
+    form.background(TEXT_BACKGROUND, 0.0)
 }
 
 /// The sections at a height that doesn't follow from them.
@@ -137,7 +138,11 @@ fn group(rows: Vec<El>) -> El {
     column(0.0, Align::Start, out).panel(
         Look {
             fill: Some(BOX),
-            radius: 10.0,
+            radius: 6.0,
+            border: Some(Border {
+                color: EDGE,
+                width: 0.5,
+            }),
             ..Look::default()
         },
         Act::default(),
