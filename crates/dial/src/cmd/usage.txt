@@ -1,0 +1,65 @@
+dial — fast account switcher for Claude, Codex & Antigravity
+
+USAGE
+  dial                                status of every account (cached usage)
+  dial status [--refresh|--force]     refresh stale (or all) usage first
+  dial use <account>                  switch CLI + desktop app (+ remotes)
+  dial claude|codex|agy <account>     shorthand for use
+  dial next claude|codex|agy          switch to the next healthy account
+  dial best claude|codex|agy          switch to the account with most headroom
+  dial reload antigravity [--cli]     restart Antigravity.app & recycle agy acp
+
+ACCOUNTS
+  dial add claude|codex|agy [--label name] [--email you@x] [--sso] [--device]
+  dial login <account>                renew a profile's login in the browser
+  dial import [live|codex-auth|cps|all]
+  dial ls                             list accounts
+  dial rename <account> <label> [--id]
+  dial edit <account> [--label x] [--note x] [--pin|--unpin] [--color c]
+  dial cooldown <account> <1h|3h|5h|reset|clear>
+  dial reorder <provider> <id1,id2,...>
+  dial rm <account> [-y]
+  dial prune [--days 5] [--dry-run]   remove accounts expired for N+ days
+
+SIDE BY SIDE & DESKTOP
+  dial run <account> [-- args]        run claude/codex as <account> in this shell
+  dial env <account>                  print exports (eval "$(dial env x)")
+  dial open <account>                 open a desktop window signed in as <account>
+  dial show <account>                 focus an account's window (opens if closed)
+  dial desktop                        desktop app status
+  dial desktop add claude             sign another account into Claude Desktop
+  dial desktop login <account>        renew an account's Claude Desktop sign-in
+  dial desktop use <account>          make <account> the main Claude window
+  dial desktop close <account>        gracefully close one account's window
+
+REMOTES (VPS)
+  dial remote add <name> <ssh> [--providers claude,codex,agy] [--manual]
+  dial remote ls | rm <name> | discover
+  dial remote status [name]
+  dial remote install <name> [--local-dir dist]
+  dial remote seed <name> <account|--all> [--share] [--activate]
+  dial remote use <name> <account>
+  dial remote rm-account <name> <provider> <key>
+  dial remote sync [name]
+
+TOKENS & COST
+  dial tokens                         every token spent, by provider/model/account
+  dial tokens sync                    re-read logs, remotes and connected APIs
+  dial tokens daily|models|accounts|apps|projects|sessions|export
+  dial tokens plan <account> --name X --price N   set a subscription
+  dial tokens connect anthropic|openai            add official API history
+  dial tokens import-csv <file>       import a Claude Team spend report
+
+SYSTEM
+  dial usage [account…] [--refresh]   usage only
+  dial watch [--interval 60]          live terminal dashboard
+  dial waybar                         JSON for waybar/polybar
+  dial keepalive                      refresh idle logins & prune expired accounts
+  dial follow                         sync external login changes to vault & remotes
+  dial doctor                         check setup & health
+  dial config [key [value]]           read or update ~/.dial/config.json
+  dial completion zsh|bash|fish       print shell completions
+  dial version
+
+<account> is an id, label, email, list number (claude:2), or a unique prefix.
+Add --json (or --stream-json for login/seed/install) for machine-readable output.

@@ -4,7 +4,7 @@
 
 pub mod antigravity;
 pub mod claude;
-// TODO pub mod cmd;
+pub mod cmd;
 pub mod codex;
 // TODO pub mod core;
 pub mod ctx;
@@ -22,7 +22,7 @@ pub mod remote;
 pub mod state;
 pub mod stream;
 pub mod time;
-// TODO pub mod tokens;
+pub mod tokens;
 pub mod ui;
 pub mod usage;
 pub mod vault;
