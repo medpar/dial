@@ -4,7 +4,6 @@ name: release
 on:
   push:
     tags: ["v*"]
-    branches: [claude/ecstatic-pascal-xxymjm]
 jobs:
   linux:
     strategy:
