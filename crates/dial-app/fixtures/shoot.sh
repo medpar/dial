@@ -192,6 +192,23 @@ tip 370 tip-add
 tap 168 86; sleep 1.5; tip 168 tip-sidebar-hidden
 quit
 
+# Pages in windows of all sizes, without and with the sidebar.
+launch DIAL_OPEN_MANAGER=1
+menu 'set frontmost to true'
+menu 'set position of window 1 to {20, 30}'
+tap 128 56; sleep 1.5; tap 700 700 move
+for w in 720 800 1000 1200 1380; do
+  menu "set size of window 1 to {$w, 700}"; shot "wide-$w" 1
+done
+tap 128 56; sleep 1.5; tap 700 700 move; shot wide-sidebar 1
+quit
+
+dark true
+tokens
+tap 600 500 wheel 4; shot dark-tokens-rest 1.5
+quit
+dark false
+
 # A scroll with the pointer over a chart, and the tooltip once it rests.
 tokens
 tap 600 500 wheel 4; shot tokens-rest 1.5

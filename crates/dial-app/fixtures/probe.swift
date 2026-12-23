@@ -110,6 +110,21 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
         let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: s, weight: .regular))!
         print("symbol", n, s, i.size, i.alignmentRect)
     }
+    // How wide a form gets.
+    struct Wide: View {
+        let w: Double
+        var body: some View {
+            Form { Section { Color.clear.frame(height: 20).background(GeometryReader { g in let _ = print("form", w, g.frame(in: .global).minX, g.frame(in: .global).maxX); Color.clear }) } }.formStyle(.grouped)
+        }
+    }
+    let w3 = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    for k in 0..<30 {
+        let x = 400.0 + Double(k) * 50
+        w3.setContentSize(NSSize(width: x, height: 300))
+        w3.contentView = NSHostingView(rootView: Wide(w: x)); w3.contentView!.layoutSubtreeIfNeeded(); w3.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    print("scroller", NSScroller.preferredScrollerStyle.rawValue)
     dump(w.contentView!, 0)
     print("-- by hand")
     dump(root, 0)

@@ -190,6 +190,8 @@ pub struct BoxState {
     hovered: Cell<bool>,
     pressed: Cell<bool>,
     blur: RefCell<Option<Retained<NSVisualEffectView>>>,
+    /// Only with a material: what draws its shadow.
+    shade: RefCell<Option<(Retained<CALayer>, Retained<CAShapeLayer>)>>,
 }
 
 define_class!(
@@ -403,12 +405,46 @@ impl BoxView {
                 l.setShadowRadius(s.radius / 2.0);
                 // The layer of a flipped view counts down as well.
                 l.setShadowOffset(CGSize::new(0.0, s.y));
+                if look.material {
+                    l.setShadowOpacity(0.0);
+                    self.shade(s, radius);
+                }
             }
             None => l.setShadowOpacity(0.0),
         }
         if let Some(b) = self.ivars().blur.borrow().as_ref().and_then(|b| b.layer()) {
             b.setCornerRadius(radius);
         }
+    }
+
+    /// A material casts no shadow by itself. This one stays outside of it,
+    /// where it can't darken what shines through.
+    fn shade(&self, s: &Shadow, radius: f64) {
+        let Some(l) = self.layer() else { return };
+        let mut shade = self.ivars().shade.borrow_mut();
+        let (shade, mask) = shade.get_or_insert_with(|| {
+            let (shade, mask) = (CALayer::new(), CAShapeLayer::new());
+            mask.setFillRule(unsafe { kCAFillRuleEvenOdd });
+            unsafe { shade.setMask(Some(&mask)) };
+            l.insertSublayer_atIndex(&shade, 0);
+            (shade, mask)
+        });
+        let b = self.bounds();
+        let shape = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(b, radius, radius);
+        shade.setFrame(b);
+        shade.setShadowPath(Some(&shape.CGPath()));
+        shade.setShadowColor(Some(&paint::color(s.color).CGColor()));
+        shade.setShadowOpacity(1.0);
+        shade.setShadowRadius(s.radius / 2.0);
+        shade.setShadowOffset(CGSize::new(0.0, s.y));
+        let far = 3.0 * s.radius + s.y;
+        let around = NSBezierPath::bezierPathWithRect(NSRect::new(
+            NSPoint::new(-far, -far),
+            NSSize::new(b.size.width + 2.0 * far, b.size.height + 2.0 * far),
+        ));
+        around.appendBezierPath(&shape);
+        mask.setFrame(NSRect::new(NSPoint::ZERO, b.size));
+        mask.setPath(Some(&around.CGPath()));
     }
 
     fn fade(&self) {

@@ -176,12 +176,13 @@ pub fn build(items: Vec<MenuItem>, mtm: MainThreadMarker) -> Retained<NSMenu> {
 
 /// Opens a menu below `view`.
 pub fn drop_down(items: Vec<MenuItem>, view: &NSView) {
-    // Before macOS 26, SwiftUI's menus keep more distance in a popover.
+    // Where SwiftUI's menus open, in a popover and on a page.
     let popover = view.window().is_some_and(|w| !w.canBecomeMainWindow());
-    let gap = if popover && !paint::since_26() {
-        19.0
-    } else {
-        17.0
+    let gap = match (popover, paint::since_26()) {
+        (true, true) => 17.0,
+        (true, false) => 19.0,
+        (false, true) => 16.0,
+        (false, false) => 17.0,
     };
     let below = view.bounds().size.height / 2.0 + gap;
     build(items, view.mtm()).popUpMenuPositioningItem_atLocation_inView(
