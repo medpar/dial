@@ -226,6 +226,16 @@ pub fn post<B: Serialize + ?Sized, T: DeserializeOwned>(
     gojson::from_slice(&send(ctx, "POST", url, headers, Some(body))?)
 }
 
+/// The body of a plain GET, whatever its format.
+pub fn download(ctx: &Ctx, url: &str, timeout: Duration) -> Result<Vec<u8>> {
+    let what = format!("Get {url:?}");
+    let (status, _, data) = perform(ctx, client()?.get(endpoint(url).as_ref()).timeout(timeout), &what, 4 << 20)?;
+    if status != 200 {
+        return Err(StatusError { status, ..StatusError::default() }.into());
+    }
+    Ok(data)
+}
+
 fn parse_retry_after(h: &str) -> f64 {
     let h = h.trim();
     if h.is_empty() {

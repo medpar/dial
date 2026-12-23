@@ -33,6 +33,16 @@ impl Time {
             .unwrap_or_default()
     }
 
+    /// An instant written at `offset` seconds east of UTC.
+    pub fn with_offset(secs: i64, nanos: u32, offset: i32) -> Time {
+        let t = Time::from_unix_nanos_parts(secs, nanos);
+        FixedOffset::east_opt(offset).map_or(t, |zone| Time(t.0.with_timezone(&zone)))
+    }
+
+    pub fn offset_secs(&self) -> i32 {
+        self.0.offset().local_minus_utc()
+    }
+
     pub fn from_unix_milli(ms: i64) -> Time {
         DateTime::<Utc>::from_timestamp_millis(ms)
             .map(|t| Time(t.fixed_offset()))
@@ -211,6 +221,33 @@ pub fn format_seconds(secs: i64) -> String {
     }
 }
 
+/// Formats a duration to its nanosecond: `0s`, `300ms`, `1.2s`, `2m0.5s`.
+pub fn format_duration(d: Duration) -> String {
+    let fraction = |unit: u32, digits: usize, name: &str| {
+        let n = d.subsec_nanos();
+        let frac = format!("{:0digits$}", n % unit);
+        let frac = frac.trim_end_matches('0');
+        let dot = if frac.is_empty() { "" } else { "." };
+        format!("{}{dot}{frac}{name}", n / unit)
+    };
+    if d.is_zero() {
+        return "0s".into();
+    }
+    if d.as_secs() == 0 {
+        return match d.subsec_nanos() {
+            1_000_000.. => fraction(1_000_000, 6, "ms"),
+            1_000.. => fraction(1_000, 3, "µs"),
+            n => format!("{n}ns"),
+        };
+    }
+    let whole = format_seconds(d.as_secs() as i64);
+    let frac = format!("{:09}", d.subsec_nanos());
+    match frac.trim_end_matches('0') {
+        "" => whole,
+        frac => format!("{}.{frac}s", whole.trim_end_matches('s')),
+    }
+}
+
 /// Parses `1h`, `90m`, `1h30m`, `1.5h` and the like into seconds.
 pub fn parse_duration(s: &str) -> Option<f64> {
     let (neg, mut rest) = match s.as_bytes().first()? {
@@ -283,6 +320,11 @@ mod tests {
         assert_eq!(format_seconds(300), "5m0s");
         assert_eq!(format_seconds(45), "45s");
         assert_eq!(format_seconds(3600), "1h0m0s");
+        for (ms, want) in [(0, "0s"), (300, "300ms"), (1200, "1.2s"), (2000, "2s"), (120_500, "2m0.5s")] {
+            assert_eq!(format_duration(Duration::from_millis(ms)), want);
+        }
+        assert_eq!(format_duration(Duration::from_nanos(1_500)), "1.5µs");
+        assert_eq!(format_duration(Duration::from_nanos(1_500_000)), "1.5ms");
         assert_eq!(parse_duration("1h30m"), Some(5400.0));
         assert_eq!(parse_duration("1.5h"), Some(5400.0));
         assert_eq!(parse_duration("90"), None);
