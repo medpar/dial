@@ -1,49 +1,37 @@
 # Photographs the macOS app on made-up data, to look at a change without a Mac.
+# The pictures are the run's artifacts.
 name: ui
 on:
   push:
-    branches: [claude/ecstatic-pascal-xxymjm]
+    branches: [main, claude/ecstatic-pascal-xxymjm]
+    paths: [.github/workflows/ui.yml, crates/dial-app/**]
+  pull_request:
     paths: [.github/workflows/ui.yml, crates/dial-app/**]
   workflow_dispatch:
 concurrency:
-  group: ui-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[both]') }}
+  group: ui-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # The Rust app, and the released one it replaces for comparison.
   shots:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15]
-        app: ${{ fromJSON(contains(github.event.head_commit.message, '[both]') && '["rust","old"]' || '["rust"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        if: matrix.app == 'rust'
         with:
           path: |
             ~/.cargo/registry
             target
           key: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-
-      - name: Get the app
-        run: |
-          if [ ${{ matrix.app }} = rust ]; then
-            cargo build --release -p dial-app
-            vtool -show-build target/release/dial-app
-            xcrun vtool -set-build-version macos 14.0 14.0 -replace -output $RUNNER_TEMP/Dial target/release/dial-app
-          else
-            curl -fsSL https://github.com/medpar/dial/releases/download/v1.2.3/Dial-macos.zip -o $RUNNER_TEMP/z.zip
-            ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial
-          fi
-          vtool -show-build $RUNNER_TEMP/Dial; sw_vers
-          mkdir -p shots
-          if [ ${{ matrix.app }} = rust ]; then cargo run -p dial-app --example icon -- shots/Dial.iconset; iconutil -c iconset crates/dial-app/resources/Dial.icns -o shots/Old.iconset; fi
+      - run: cargo build --release -p dial-app
       - run: crates/dial-app/fixtures/retina.sh shots
-      - run: crates/dial-app/fixtures/shoot.sh $RUNNER_TEMP/Dial shots
+      - run: crates/dial-app/fixtures/shoot.sh target/release/dial-app shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.app }}-${{ matrix.os }}
+          name: shots-${{ matrix.os }}
           path: shots

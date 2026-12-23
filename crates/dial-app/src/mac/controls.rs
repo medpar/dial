@@ -7,7 +7,7 @@ use crate::rt;
 use crate::ui::el::*;
 use crate::ui::style::{size, Font, Size, Weight, BODY, BODY_STRONG, LINK, PRIMARY, SMALL, WHITE};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -289,10 +289,6 @@ impl Control {
                         if let Some(w) = v.window() {
                             w.makeFirstResponder(Some(&v));
                         }
-                        let editor = v.currentEditor();
-                        if let Some(e) = editor.and_then(|e| e.downcast::<NSTextView>().ok()) {
-                            keep_ink(&e);
-                        }
                     });
                 }
             }
@@ -490,13 +486,4 @@ impl FieldDelegate {
         let this = FieldDelegate::alloc(mtm).set_ivars(RefCell::default());
         unsafe { msg_send![super(this), init] }
     }
-}
-
-/// Selected text keeps its color, as in SwiftUI's fields.
-fn keep_ink(e: &NSTextView) {
-    let back = NSColor::selectedTextBackgroundColor();
-    let keys = [unsafe { NSBackgroundColorAttributeName }];
-    let values: [&AnyObject; 1] = [&back];
-    let attrs = NSDictionary::from_slices(&keys, &values);
-    unsafe { e.setSelectedTextAttributes(&attrs) };
 }

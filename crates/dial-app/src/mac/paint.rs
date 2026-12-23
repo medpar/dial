@@ -7,8 +7,6 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::Message;
 use objc2_app_kit::*;
-use objc2_core_foundation::CFAttributedString;
-use objc2_core_text::{CTLine, CTLineTruncationType};
 use objc2_foundation::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -409,21 +407,20 @@ impl Meter {
 
     /// The width a line has left once it is shortened to fit.
     fn cut_width(&self, t: &Text, width: f64) -> f64 {
-        let line = |s: &NSAttributedString| {
-            // The same object to both frameworks.
-            let s = unsafe { &*(s as *const NSAttributedString).cast::<CFAttributedString>() };
-            unsafe { CTLine::with_attributed_string(s) }
-        };
-        let end = t.spans.last().map_or(BODY, |s| s.font);
-        let kind = match t.truncate {
-            Truncate::Middle => CTLineTruncationType::Middle,
-            Truncate::Tail => CTLineTruncationType::End,
-        };
-        let (whole, dots) = (line(&attributed(t)), line(&styled("…", end, PRIMARY)));
-        let none = std::ptr::null_mut();
-        unsafe { whole.truncated_line(width, kind, Some(&dots)) }.map_or(width, |l| {
-            self.whole(unsafe { l.typographic_bounds(none, none, none) })
-        })
+        let [span] = &t.spans[..] else { return width };
+        let all: Vec<char> = span.text.chars().collect();
+        let part = |c: &[char]| c.iter().collect::<String>();
+        let shortened = (0..all.len()).rev().map(|n| {
+            let start = match t.truncate {
+                Truncate::Middle => n / 2,
+                Truncate::Tail => n,
+            };
+            let (a, b) = (&all[..start], &all[all.len() - (n - start)..]);
+            let s = format!("{}…{}", part(a), part(b));
+            styled(&s, span.font, PRIMARY).size().width
+        });
+        let fits = shortened.into_iter().find(|w| *w <= width + 1.0);
+        fits.map_or(width, |w| self.whole(w))
     }
 
     /// Up to the next device pixel, as SwiftUI does it.
