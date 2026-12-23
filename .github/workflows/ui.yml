@@ -33,9 +33,6 @@ jobs:
             cargo build -p dial-app && cargo test -p dial-app
             vtool -show-build target/debug/dial-app
             xcrun vtool -set-build-version macos 14.0 14.0 -replace -output $RUNNER_TEMP/Dial target/debug/dial-app
-            cargo build --release -p dial-app
-            xcrun vtool -set-build-version macos 14.0 14.0 -replace -output $RUNNER_TEMP/Release target/release/dial-app
-            echo "RELEASE_BIN=$RUNNER_TEMP/Release" >>$GITHUB_ENV
           else
             curl -fsSL https://github.com/medpar/dial/releases/download/v1.2.3/Dial-macos.zip -o $RUNNER_TEMP/z.zip
             ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial

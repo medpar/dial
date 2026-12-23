@@ -8,7 +8,7 @@ use crate::ui::screen::Screen;
 use crate::ui::window::{Toast, Window};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use std::cell::{Cell, RefCell};
@@ -89,11 +89,13 @@ impl MainWindow {
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         let toolbar = Tools::new(&ui, mtm);
-        window.setToolbar(Some(&toolbar.toolbar(mtm)));
+        let bar = toolbar.toolbar(mtm);
+        window.setToolbar(Some(&bar));
         window.setMinSize(NSSize::new(720.0, 480.0));
         window.setContentViewController(Some(&split));
         window.setContentSize(size);
         split.splitView().setPosition_ofDividerAtIndex(230.0, 0);
+        toolbar.follow_sidebar(&bar, &split.splitView(), &side);
         window.setDelegate(Some(delegate));
         window.center();
         window.setFrameAutosaveName(&NSString::from_str("DialWindowV2"));
@@ -270,6 +272,8 @@ const REFRESH: &str = "refresh";
 const ADD: &str = "add";
 
 pub struct ToolState {
+    /// The sidebar's button, and the sidebar.
+    toggle: RefCell<Option<(Retained<NSToolbarItem>, Retained<NSSplitViewItem>)>>,
     refresh: Retained<NSToolbarItem>,
     add: Retained<NSMenuToolbarItem>,
     _keep: (Retained<Target>, Retained<Filler>),
@@ -281,6 +285,13 @@ define_class!(
     #[name = "DialToolbar"]
     #[ivars = ToolState]
     struct Tools;
+
+    impl Tools {
+        #[unsafe(method(sidebarMoved:))]
+        fn sidebar_moved(&self, _n: &NSNotification) {
+            self.explain_sidebar();
+        }
+    }
 
     unsafe impl NSObjectProtocol for Tools {}
 
@@ -385,11 +396,39 @@ impl Tools {
         add.setMenu(&menu);
 
         let this = Tools::alloc(mtm).set_ivars(ToolState {
+            toggle: RefCell::default(),
             refresh,
             add,
             _keep: (target, filler),
         });
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Keeps what explains the sidebar's button in line with the sidebar.
+    fn follow_sidebar(&self, bar: &NSToolbar, split: &NSSplitView, side: &NSSplitViewItem) {
+        let id = unsafe { NSToolbarToggleSidebarItemIdentifier };
+        let toggle = bar.items().iter().find(|i| &*i.itemIdentifier() == id);
+        *self.ivars().toggle.borrow_mut() = toggle.map(|t| (t, side.retain()));
+        self.explain_sidebar();
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(sidebarMoved:),
+                Some(NSSplitViewDidResizeSubviewsNotification),
+                Some(split),
+            );
+        }
+    }
+
+    fn explain_sidebar(&self) {
+        if let Some((toggle, side)) = self.ivars().toggle.borrow().as_ref() {
+            let words = if side.isCollapsed() {
+                "Show Sidebar"
+            } else {
+                "Hide Sidebar"
+            };
+            toggle.setToolTip(Some(&NSString::from_str(words)));
+        }
     }
 
     fn toolbar(&self, mtm: MainThreadMarker) -> Retained<NSToolbar> {

@@ -134,6 +134,8 @@ pub struct Text {
     pub align: Align,
     pub selectable: bool,
     pub tracking: f64,
+    /// New words blend in.
+    pub soft: bool,
 }
 
 impl Text {
@@ -573,6 +575,7 @@ pub fn spans(spans: Vec<Span>) -> El {
         align: Align::Start,
         selectable: false,
         tracking: 0.0,
+        soft: false,
     })
     .into()
 }
@@ -808,6 +811,10 @@ impl El {
 
     pub fn selectable(self) -> El {
         self.edit_text(|t| t.selectable = true)
+    }
+
+    pub fn soft(self) -> El {
+        self.edit_text(|t| t.soft = true)
     }
 
     pub fn tracking(self, v: f64) -> El {

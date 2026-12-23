@@ -898,7 +898,9 @@ fn live(d: &Rc<Dashboard>) -> El {
             Align::Start,
             vec![
                 text(label).font(SMALL).color(SECONDARY),
-                text(f::tokens(tokens)).font(font(size, Weight::Semibold).design(Design::Rounded)),
+                text(f::tokens(tokens))
+                    .font(font(size, Weight::Semibold).design(Design::Rounded))
+                    .soft(),
                 text(format!("{cost} · {} requests", f::count(requests)))
                     .font(SMALL.digits())
                     .color(SECONDARY),

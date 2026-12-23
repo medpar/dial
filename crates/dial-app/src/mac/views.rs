@@ -461,13 +461,11 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw(&self, _dirty: NSRect) {
-            let t = std::time::Instant::now();
             let canvas = self.ivars().canvas.borrow().clone();
             if let Some(c) = canvas {
                 let s = self.bounds().size;
                 paint::draw(&(c.draw)(size(s.width, s.height), self.ivars().pointer.get()));
             }
-            super::trace(&format!("plot {:.1} ms", t.elapsed().as_secs_f64() * 1e3));
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -511,16 +509,21 @@ impl Plot {
     }
 
     fn point_at(&self, e: Option<&NSEvent>) {
-        let p = e.map(|e| local(self, e)).map(|p| point(p.x, p.y));
-        self.ivars().pointer.set(p);
+        self.point(e.map(|e| local(self, e)));
+    }
+
+    /// The pointer rests here after a scroll.
+    pub fn rest(&self, in_window: NSPoint) {
+        self.point(Some(self.convertPoint_fromView(in_window, None)));
+    }
+
+    fn point(&self, p: Option<NSPoint>) {
+        // What passes under the pointer during a scroll stays quiet.
+        let host = self.ivars().host.borrow().upgrade();
+        let p = p.filter(|_| !host.is_some_and(|h| h.scrolling()));
+        self.ivars().pointer.set(p.map(|p| point(p.x, p.y)));
         needs(self);
-        let t = std::time::Instant::now();
         self.show_tip();
-        super::trace(&format!(
-            "tip {} {:.1} ms",
-            p.is_some(),
-            t.elapsed().as_secs_f64() * 1e3
-        ));
     }
 
     fn show_tip(&self) {
@@ -530,7 +533,7 @@ impl Plot {
             return;
         };
         let s = self.bounds().size;
-        let p = self.ivars().pointer.get();
+        let p = self.ivars().pointer.get().filter(|_| !host.scrolling());
         let tip = p
             .zip(c.tip)
             .and_then(|(p, f)| f(size(s.width, s.height), p));
@@ -601,6 +604,7 @@ define_class!(
     #[unsafe(super(NSScrollView))]
     #[thread_kind = MainThreadOnly]
     #[name = "DialScroller"]
+    #[ivars = Weak<Host>]
     pub struct Scroller;
 
     impl Scroller {
@@ -615,21 +619,22 @@ define_class!(
             }
         }
 
-        #[unsafe(method(scrollWheel:))]
-        fn trace_wheel(&self, e: &NSEvent) {
-            let y = || self.contentView().bounds().origin.y;
-            let a = y();
+        #[unsafe(method(reflectScrolledClipView:))]
+        fn scrolled(&self, clip: &NSClipView) {
             unsafe {
-                let _: () = msg_send![super(self), scrollWheel: e];
+                let _: () = msg_send![super(self), reflectScrolledClipView: clip];
             }
-            super::trace(&format!("scroller {:.3} dy {} y {a} -> {}", e.timestamp(), e.scrollingDeltaY(), y()));
+            if let Some(h) = self.ivars().upgrade() {
+                h.scrolled(clip.bounds().origin.y);
+            }
         }
     }
 );
 
 impl Scroller {
-    pub fn new(mtm: MainThreadMarker) -> Retained<Scroller> {
-        unsafe { msg_send![Scroller::alloc(mtm), init] }
+    pub fn new(host: Weak<Host>, mtm: MainThreadMarker) -> Retained<Scroller> {
+        let this = Scroller::alloc(mtm).set_ivars(host);
+        unsafe { msg_send![super(this), init] }
     }
 }
 

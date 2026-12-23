@@ -403,6 +403,7 @@ impl Meter {
                 align: Align::Start,
                 selectable: false,
                 tracking: 0.0,
+                soft: false,
             };
             let s = self.cell_size(&t, 1e5);
             self.field.setFrameSize(NSSize::new(200.0, s.h));

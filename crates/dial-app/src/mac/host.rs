@@ -14,11 +14,12 @@ use objc2::rc::Retained;
 use objc2::Message;
 use objc2_app_kit::*;
 use objc2_foundation::*;
-use objc2_quartz_core::CATransaction;
+use objc2_quartz_core::{kCATransitionFade, CAMediaTiming, CATransaction, CATransition};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 pub enum Sizing {
     /// As big as its container.
@@ -26,6 +27,9 @@ pub enum Sizing {
     /// As big as it wants to be, at most this wide; the callback makes room.
     Fit(f64, Box<dyn Fn(Size)>),
 }
+
+/// A scroll is over when the page stayed put for this long.
+const REST: Duration = Duration::from_millis(150);
 
 /// Handles a selector such as `moveDown:`, or says it doesn't.
 type Command = Box<dyn Fn(&str) -> bool>;
@@ -42,6 +46,9 @@ pub struct Host {
     nodes: RefCell<Vec<Node>>,
     tip: RefCell<Option<(Retained<Float>, Vec<Node>)>>,
     pending: Cell<bool>,
+    /// Where the page is, and when it last moved.
+    scroll: Cell<(f64, Option<Instant>)>,
+    settling: Cell<bool>,
     meter: Rc<Meter>,
     me: Weak<Host>,
 }
@@ -104,6 +111,8 @@ impl Host {
             nodes: RefCell::default(),
             tip: RefCell::default(),
             pending: Cell::default(),
+            scroll: Cell::default(),
+            settling: Cell::default(),
             meter: Meter::shared(),
             me: me.clone(),
         });
@@ -160,12 +169,6 @@ impl Host {
     }
 
     pub fn draw(self: &Rc<Self>) {
-        let t = std::time::Instant::now();
-        self.draw_now();
-        super::trace(&format!("draw {:.1} ms", t.elapsed().as_secs_f64() * 1e3));
-    }
-
-    fn draw_now(self: &Rc<Self>) {
         self.pending.set(false);
         let scale = self.view.window().map(|w| w.backingScaleFactor());
         self.meter.scale.set(scale.unwrap_or(2.0).max(1.0));
@@ -266,7 +269,7 @@ impl Host {
         let native = match &p.el.kind {
             Kind::Panel { .. } => Native::Box(BoxView::new(mtm)),
             Kind::Scroll { .. } => {
-                let (v, doc) = (Scroller::new(mtm), Flipped::new(mtm));
+                let (v, doc) = (Scroller::new(self.me.clone(), mtm), Flipped::new(mtm));
                 v.setDrawsBackground(false);
                 v.setBorderType(NSBorderType::NoBorder);
                 v.setHasVerticalScroller(true);
@@ -337,6 +340,9 @@ impl Host {
             }
             (Native::Label(v, was), Kind::Text(t)) => {
                 if was.as_ref() != Some(t) {
+                    if t.soft && was.as_ref().is_some_and(|w| w.string() != t.string()) {
+                        cross_fade(v);
+                    }
                     v.setSelectable(t.selectable);
                     v.setAllowsEditingTextAttributes(t.selectable);
                     v.setMaximumNumberOfLines(t.lines.unwrap_or(0) as isize);
@@ -389,6 +395,40 @@ impl Host {
         }
     }
 
+    pub fn scrolling(&self) -> bool {
+        self.scroll.get().1.is_some_and(|t| t.elapsed() < REST)
+    }
+
+    /// Tooltips hide while the page moves and come back once it rests.
+    pub fn scrolled(&self, y: f64) {
+        if self.scroll.get().0 == y {
+            return;
+        }
+        self.scroll.set((y, Some(Instant::now())));
+        self.show_tip(None);
+        if !self.settling.replace(true) {
+            self.settle_later();
+        }
+    }
+
+    fn settle_later(&self) {
+        let me = self.me.clone();
+        rt::after(REST.as_secs_f64(), move || {
+            let Some(h) = me.upgrade() else { return };
+            if h.scrolling() {
+                return h.settle_later();
+            }
+            h.settling.set(false);
+            let Some(w) = h.view.window() else { return };
+            let p = w.mouseLocationOutsideOfEventStream();
+            let hit = unsafe { h.view.superview() }
+                .and_then(|v| h.view.hitTest(v.convertPoint_fromView(p, None)));
+            if let Some(plot) = hit.and_then(|v| v.downcast::<Plot>().ok()) {
+                plot.rest(p);
+            }
+        });
+    }
+
     /// Shows `tip` above everything else, at a place in this view.
     pub fn show_tip(&self, tip: Option<(Point, El)>) {
         let mut shown = self.tip.borrow_mut();
@@ -412,13 +452,22 @@ impl Host {
             w: s.w,
             h: s.h,
         }));
-        super::trace("tip measured");
         self.sync(v, None, nodes, &place(&el, s, m));
-        super::trace("tip built");
         if unsafe { v.superview() }.is_none() {
             self.view.addSubview(v);
         }
     }
+}
+
+/// Blends the next change of `v` in.
+fn cross_fade(v: &NSView) {
+    let Some(layer) = v.layer().filter(|_| !reduce_motion()) else {
+        return;
+    };
+    let fade = CATransition::new();
+    fade.setType(unsafe { kCATransitionFade });
+    fade.setDuration(0.25);
+    layer.addAnimation_forKey(&fade, Some(&NSString::from_str("words")));
 }
 
 /// How something new comes into view.

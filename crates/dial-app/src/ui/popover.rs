@@ -184,7 +184,11 @@ impl Popover {
             } else {
                 format!("Updated {}", fmt::ago(st.generated_at))
             };
-            text(words).font(SMALL.digits()).color(TERTIARY).lines(1)
+            text(words)
+                .font(SMALL.digits())
+                .color(TERTIARY)
+                .lines(1)
+                .soft()
         });
         let compact = store.compact();
         let icons = vec![
