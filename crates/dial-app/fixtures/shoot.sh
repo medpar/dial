@@ -103,9 +103,33 @@ SWIFT
 done
 dark false
 
-# Sheets: signing in from the popover opens the window with the task sheet.
 launch DIAL_OPEN_ON_LAUNCH=1
 key n; shot sheet-task 3
+quit
+
+# Sheets, through the toolbar's Add menu. Clicking it only returns once the
+# menu is closed, so that happens on the side.
+add() { # what to type to find the item
+  menu 'click menu button 1 of toolbar 1 of window 1' &
+  sleep 1.5; keys "keystroke \"$1\""; code 36; sleep 1.5
+}
+launch DIAL_OPEN_MANAGER=1
+menu 'click menu button 1 of toolbar 1 of window 1' &
+shot menu-add 1.5; code 53
+add Serv; shot sheet-server; code 53; sleep 1
+add Codex; shot sheet-account; code 53; sleep 1
+key ","; sleep 1
+for n in 2 3; do
+  menu "click button $n of toolbar 1 of window 1"; shot "settings-$n" 1.5
+done
+quit
+
+launch DIAL_OPEN_ON_LAUNCH=1
+menu 'click button 1 of pop over 1 of menu bar item 1 of menu bar 2'; shot popover-compact
+quit
+defaults write io.github.medpar.dial.shots compactMode -bool true
+launch DIAL_OPEN_ON_LAUNCH=1
+shot popover-compact-2
 quit
 
 ls "$out"

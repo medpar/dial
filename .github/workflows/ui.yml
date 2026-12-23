@@ -3,17 +3,37 @@ name: ui
 on:
   push:
     branches: [claude/ecstatic-pascal-xxymjm]
-    paths: [.github/workflows/ui.yml, crates/dial-app/**, macos/**]
+    paths: [.github/workflows/ui.yml, crates/dial-app/**]
   workflow_dispatch:
 concurrency:
-  group: ui-${{ github.ref }}
+  group: ui-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[both]') }}
   cancel-in-progress: true
 jobs:
-  swift:
+  rust:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sw_vers; xcodebuild -version; system_profiler SPDisplaysDataType || true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ui-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ui-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo build -p dial-app
+      - run: cargo test -p dial-app
+      - run: crates/dial-app/fixtures/shoot.sh target/debug/dial-app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-rust
+          path: shots
+  # The app as it was in Swift, for comparison.
+  swift:
+    if: contains(github.event.head_commit.message, '[both]')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
       - run: cd macos && swift build -c release
       - run: crates/dial-app/fixtures/shoot.sh "$(cd macos && swift build -c release --show-bin-path)/Dial" shots
       - uses: actions/upload-artifact@v4

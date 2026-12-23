@@ -7,7 +7,7 @@ pub struct Color {
     pub alpha: f64,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Base {
     Primary,
     Secondary,

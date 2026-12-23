@@ -3,14 +3,13 @@
 
 use crate::fmt::plural;
 use crate::model::{ProfileStatus, ProviderKind};
-use std::path::PathBuf;
 
 #[cfg(target_os = "macos")]
 pub use crate::mac::desk::*;
 
 #[cfg(not(target_os = "macos"))]
 mod stub {
-    use super::PathBuf;
+    use std::path::PathBuf;
 
     pub fn ask(_title: &str, _detail: &str, _action: &str) -> bool {
         false

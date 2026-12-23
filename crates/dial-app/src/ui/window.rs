@@ -25,10 +25,18 @@ pub enum Glyph {
     Busy,
 }
 
+/// What a line of the sidebar does.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Goes {
+    To(Section),
+    /// Offers to add the first account.
+    Add(ProviderKind),
+}
+
 /// One line of the sidebar.
 #[derive(Clone, PartialEq, Debug)]
 pub struct SideRow {
-    pub section: Option<Section>,
+    pub goes: Goes,
     pub glyph: Glyph,
     pub title: String,
     pub dimmed: bool,
@@ -56,9 +64,9 @@ pub struct Window {
     open: Cell<bool>,
 }
 
-fn side_row(section: Section, glyph: Glyph, title: &str) -> SideRow {
+fn side_row(goes: Goes, glyph: Glyph, title: &str) -> SideRow {
     SideRow {
-        section: Some(section),
+        goes,
         glyph,
         title: title.into(),
         dimmed: false,
@@ -175,10 +183,9 @@ impl Window {
                 profiles.iter().map(|p| self.account_row(kind, p)).collect();
             if rows.is_empty() {
                 rows.push(SideRow {
-                    section: None,
                     dimmed: true,
                     ..side_row(
-                        Section::Provider(kind),
+                        Goes::Add(kind),
                         Glyph::Symbol("plus", SECONDARY),
                         "Add Account",
                     )
@@ -194,7 +201,7 @@ impl Window {
                 alert: r.has_issue(),
                 help: if r.has_issue() { "Needs attention" } else { "" },
                 ..side_row(
-                    Section::Server(r.name.clone()),
+                    Goes::To(Section::Server(r.name.clone())),
                     Glyph::Symbol("server.rack", PRIMARY),
                     &r.name,
                 )
@@ -204,7 +211,7 @@ impl Window {
                 rows: st.remotes.iter().map(row).collect(),
             });
         }
-        let page = |s, symbol, title| side_row(s, Glyph::Symbol(symbol, PRIMARY), title);
+        let page = |s, symbol, title| side_row(Goes::To(s), Glyph::Symbol(symbol, PRIMARY), title);
         out.push(SideGroup {
             title: None,
             rows: vec![
@@ -230,7 +237,11 @@ impl Window {
         SideRow {
             dimmed: p.is_expired() || p.is_paused(),
             tag: tag_color(p.color.as_deref()),
-            ..side_row(Section::Account(kind, p.id.clone()), glyph, &p.label)
+            ..side_row(
+                Goes::To(Section::Account(kind, p.id.clone())),
+                glyph,
+                &p.label,
+            )
         }
     }
 
@@ -318,8 +329,46 @@ impl Window {
         };
         page.unwrap_or(empty())
     }
+}
 
-    fn toast(&self) -> El {
+impl Screen for Window {
+    fn ui(&self) -> &Rc<Ui> {
+        &self.ui
+    }
+
+    fn view(self: Rc<Self>) -> El {
+        match self.store.status() {
+            Some(st) => self.detail(&st),
+            None => spinner().centered(),
+        }
+    }
+}
+
+/// What just happened, at the bottom of the window.
+pub struct Toast {
+    store: Rc<Store>,
+    ui: Rc<Ui>,
+}
+
+impl Toast {
+    pub const WIDTH: f64 = 520.0;
+    /// Up from the window's edge.
+    pub const BOTTOM: f64 = 18.0;
+
+    pub fn new(store: &Rc<Store>) -> Rc<Toast> {
+        Rc::new(Toast {
+            store: store.clone(),
+            ui: Rc::default(),
+        })
+    }
+}
+
+impl Screen for Toast {
+    fn ui(&self) -> &Rc<Ui> {
+        &self.ui
+    }
+
+    fn view(self: Rc<Self>) -> El {
         let store = &self.store;
         let Some(t) = store.state().toast.clone() else {
             return empty();
@@ -351,21 +400,5 @@ impl Window {
         .panel(look, Act::default())
         .on_click(with!(store => move || store.dismiss_toast()))
         .keyed("toast")
-        .pad(0.0, 0.0, 18.0, 0.0)
-        .max_width(520.0, Align::Center)
-    }
-}
-
-impl Screen for Window {
-    fn ui(&self) -> &Rc<Ui> {
-        &self.ui
-    }
-
-    fn view(self: Rc<Self>) -> El {
-        let main = match self.store.status() {
-            Some(st) => self.detail(&st),
-            None => spinner().centered(),
-        };
-        layers(Align::Center, Align::End, vec![main, self.toast()])
     }
 }

@@ -6,6 +6,8 @@ pub mod client;
 pub mod defaults;
 pub mod desk;
 pub mod fmt;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod model;
 pub mod rt;
 pub mod store;
