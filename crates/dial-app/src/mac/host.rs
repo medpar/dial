@@ -412,7 +412,9 @@ impl Host {
             w: s.w,
             h: s.h,
         }));
+        super::trace("tip measured");
         self.sync(v, None, nodes, &place(&el, s, m));
+        super::trace("tip built");
         if unsafe { v.superview() }.is_none() {
             self.view.addSubview(v);
         }

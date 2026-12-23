@@ -57,11 +57,19 @@ mod imp {
     use objc2::rc::Retained;
     use objc2_foundation::{
         NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSNumber, NSNumberFormatter,
-        NSNumberFormatterStyle, NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle,
-        NSString, NSTimeZone,
+        NSNumberFormatterStyle, NSProcessInfo, NSRelativeDateTimeFormatter,
+        NSRelativeDateTimeFormatterStyle, NSString, NSTimeZone,
     };
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    /// macOS 26 moved a few things by a point.
+    pub fn since_26() -> bool {
+        NSProcessInfo::processInfo()
+            .operatingSystemVersion()
+            .majorVersion
+            >= 26
+    }
 
     thread_local! {
         static FORMATTERS: RefCell<HashMap<(Template, bool), Retained<NSDateFormatter>>> =
@@ -182,6 +190,10 @@ mod imp {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
+
+    pub fn since_26() -> bool {
+        true
+    }
 
     pub fn format_time(at: Stamp, t: Template) -> String {
         let s = at.0 as i64;

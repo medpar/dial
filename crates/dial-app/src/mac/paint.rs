@@ -329,13 +329,7 @@ pub fn draw(ops: &[Op]) {
     }
 }
 
-/// macOS 26 moved a few things by a point.
-pub fn since_26() -> bool {
-    NSProcessInfo::processInfo()
-        .operatingSystemVersion()
-        .majorVersion
-        >= 26
-}
+pub use crate::sys::since_26;
 
 /// Sizes shared by every screen; text is measured once per wording and width.
 pub struct Meter {

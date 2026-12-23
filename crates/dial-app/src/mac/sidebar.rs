@@ -435,7 +435,11 @@ impl SideCell {
         let (icon, text) = p.ink.get();
         let plain = icon == PRIMARY;
         let back = self.window().is_some_and(|w| !w.isKeyWindow());
-        let icon = if lit && plain { WHITE } else { deep_icon(icon) };
+        let icon = match icon {
+            PRIMARY if lit => WHITE,
+            PRIMARY if back => BACK_ICON,
+            c => deep_icon(c),
+        };
         let text = match text {
             _ if lit => WHITE,
             PRIMARY if plain && back => HEADING,
@@ -546,6 +550,7 @@ fn deep_icon(c: Color) -> Color {
 
 const HEADING: Color = rgb(0xb6b6b6, 0x797979);
 const PLAIN_ICON: Color = rgb(0x0a7aff, 0x1a94ff);
+const BACK_ICON: Color = rgb(0xa7c8f0, 0x1b4068);
 const PALE_ICON: Color = rgb(0x757575, 0x9e9e9f);
 
 /// From the edge of a row: the middle of its icon, its text, its far end.

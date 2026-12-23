@@ -95,10 +95,11 @@ pub fn form(sections: Vec<Section>) -> El {
         if !rows.is_empty() {
             parts.push(group(rows));
         }
-        parts.extend(
-            s.footer
-                .map(|f| if s.flush { f } else { beside(f, Align::End) }),
-        );
+        parts.extend(s.footer.map(|f| match s.flush {
+            true => f,
+            false if crate::sys::since_26() => beside(f, Align::End),
+            false => f.wide(Align::End).pad(0.0, 0.0, 0.0, ROW),
+        }));
         out.push(
             column(GAP, Align::Start, parts)
                 .pad(gap, 0.0, 0.0, 0.0)

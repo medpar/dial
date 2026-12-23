@@ -181,6 +181,16 @@ tap 400 220 right; shot tokens-row-menu 1.5
 code 53
 quit
 
+# What explains the toolbar's buttons.
+launch DIAL_OPEN_MANAGER=1
+menu 'set frontmost to true'
+tap 700 500 move; sleep 1
+tap 370 86 move; shot tip-add 3
+tap 700 500 move; sleep 1
+tap 336 86 move; shot tip-refresh 3
+tap 370 86; sleep 1.5; code 53; shot tip-add-2 3
+quit
+
 # Temporary: where do wheel events go?
 for b in "$bin" ${RELEASE_BIN:-}; do
   cp "$b" "$app/Contents/MacOS/Dial"; codesign --force --deep --sign - "$app" 2>/dev/null
@@ -191,7 +201,9 @@ for b in "$bin" ${RELEASE_BIN:-}; do
     menu 'set position of window 1 to {60, 30}'
     menu 'set size of window 1 to {900, 980}'
     sleep 2
-    tap 600 500 wheel 9; sleep 2
+    sample "$pid" 3 1 -file "$out/sample-$(basename "$b")-$n.txt" >/dev/null 2>&1 &
+    sleep 0.7
+    tap 600 500 wheel 9; sleep 4
     quit
   done
 done

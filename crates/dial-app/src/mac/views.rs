@@ -461,11 +461,13 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw(&self, _dirty: NSRect) {
+            let t = std::time::Instant::now();
             let canvas = self.ivars().canvas.borrow().clone();
             if let Some(c) = canvas {
                 let s = self.bounds().size;
                 paint::draw(&(c.draw)(size(s.width, s.height), self.ivars().pointer.get()));
             }
+            super::trace(&format!("plot {:.1} ms", t.elapsed().as_secs_f64() * 1e3));
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -512,7 +514,13 @@ impl Plot {
         let p = e.map(|e| local(self, e)).map(|p| point(p.x, p.y));
         self.ivars().pointer.set(p);
         needs(self);
+        let t = std::time::Instant::now();
         self.show_tip();
+        super::trace(&format!(
+            "tip {} {:.1} ms",
+            p.is_some(),
+            t.elapsed().as_secs_f64() * 1e3
+        ));
     }
 
     fn show_tip(&self) {
