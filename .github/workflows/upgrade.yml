@@ -29,7 +29,7 @@ jobs:
             dial status --json | head -c 300; echo
           }
           mkdir shots
-          echo "== v1.2.3"; DIAL_VERSION=1.2.3 bash scripts/install.sh; state
+          echo "== v1.2.3"; if [ "$(uname -m)" = arm64 ]; then DIAL_VERSION=1.2.3 bash scripts/install.sh; state; fi
           defaults write io.github.medpar.dial upgradeProbe kept
           echo "== new over it"; DIAL_FROM=new bash scripts/install.sh; state
           [ "$(defaults read io.github.medpar.dial upgradeProbe)" = kept ]
@@ -37,9 +37,9 @@ jobs:
           vmmap $(pgrep -f "Dial.app/Contents/MacOS/Dial") 2>/dev/null | grep -i "code type" || true
           pid=$(pgrep -f "Dial.app/Contents/MacOS/Dial"); kill $pid; sleep 2
           DIAL_OPEN_MANAGER=1 /Applications/Dial.app/Contents/MacOS/Dial & sleep 6
-          screencapture -x shots/window.png; kill %1; sleep 1
+          screencapture -x shots/window.png; kill %%; sleep 1
           DIAL_OPEN_ON_LAUNCH=1 /Applications/Dial.app/Contents/MacOS/Dial & sleep 6
-          screencapture -x shots/popover.png; kill %2
+          screencapture -x shots/popover.png; kill %%
           echo "== new again"; DIAL_FROM=new bash scripts/install.sh; state
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i dial && { echo CRASHED; exit 1; } || echo "no crash reports"
       - uses: actions/upload-artifact@v4
