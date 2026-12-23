@@ -2,7 +2,7 @@ name: probe
 on:
   push:
     branches: [claude/ecstatic-pascal-xxymjm]
-    paths: [.github/workflows/probe.yml, crates/dial-app/**]
+    paths: [.github/workflows/probe.yml]
 jobs:
   probe:
     strategy:
@@ -26,12 +26,10 @@ jobs:
           ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial
       - run: crates/dial-app/fixtures/retina.sh shots
       - run: |
-          defaults read com.apple.universalaccess reduceMotion || true
-          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
-          defaults read com.apple.universalaccess reduceMotion || true
-          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0 || true
-          crates/dial-app/fixtures/roll.sh $RUNNER_TEMP/Dial shots/old
-          crates/dial-app/fixtures/roll.sh target/release/dial-app shots/new
+          for mode in light dark; do
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $([ $mode = dark ] && echo true || echo false)"
+            sleep 2; mkdir -p shots/$mode; target/release/probe shots/$mode
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.os }}", path: shots }

@@ -1,6 +1,7 @@
 //! How a figure changes: like SwiftUI's numeric text, character by character.
 
-/// When a character starts, after the one before it.
+/// When the first character starts, and the next ones after it.
+const START: f64 = 0.04;
 const STEP: f64 = 0.087;
 /// How long one takes until it lies still.
 const LENGTH: f64 = 0.8;
@@ -31,7 +32,7 @@ pub fn moves(old: &str, new: &str) -> Vec<(Move, f64)> {
     let tail = (1..=most)
         .take_while(|n| a[a.len() - n] == b[b.len() - n])
         .count();
-    let when = |i: usize| i.saturating_sub(head) as f64 * STEP;
+    let when = |i: usize| START + i.saturating_sub(head) as f64 * STEP;
     let mut all: Vec<_> = (0..head).map(|i| (Move::Stays(i, i), 0.0)).collect();
     all.extend((head..a.len() - tail).map(|i| (Move::Leaves(i), when(i))));
     all.extend((head..b.len() - tail).map(|i| (Move::Comes(i), when(i))));
@@ -62,7 +63,7 @@ pub fn leaves(t: f64) -> Pose {
         rise: 0.5 * q,
         scale: 1.0 - 0.25 * q,
         alpha: (1.0 - q).clamp(0.0, 1.0).powf(1.7),
-        blur: 0.14 * q.abs(),
+        blur: 0.11 * q.abs(),
     }
 }
 
@@ -72,7 +73,7 @@ pub fn comes(t: f64) -> Pose {
         rise: -0.5 * (1.0 - q),
         scale: 0.75 + 0.25 * q,
         alpha: q.clamp(0.0, 1.0).powf(1.2),
-        blur: 0.14 * (1.0 - q).abs(),
+        blur: 0.11 * (1.0 - q).abs(),
     }
 }
 
