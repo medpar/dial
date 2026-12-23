@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sw_vers; xcodebuild -version; system_profiler SPDisplaysDataType | grep -i resolution
+      - run: sw_vers; xcodebuild -version; system_profiler SPDisplaysDataType || true
       - run: cd macos && swift build -c release
       - run: crates/dial-app/fixtures/shoot.sh "$(cd macos && swift build -c release --show-bin-path)/Dial" shots
       - uses: actions/upload-artifact@v4
