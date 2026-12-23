@@ -299,6 +299,9 @@ impl BoxView {
         let this = BoxView::alloc(mtm).set_ivars(BoxState::default());
         let v: Retained<BoxView> = unsafe { msg_send![super(this), init] };
         v.setWantsLayer(true);
+        if std::env::var_os("DIAL_DUMP").is_none() {
+            v.setClipsToBounds(false);
+        }
         v.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
         v
     }

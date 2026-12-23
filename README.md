@@ -18,6 +18,7 @@
 - **Rewritten in Rust,** the `dial` command and the Mac app. Both look and work as before, and read the same accounts, settings and token history, so there is nothing to migrate.
 - **Smaller downloads:** the command is about half the size.
 - **Intel Macs** run the app natively: `Dial.app` is now a universal binary.
+- **Sign-in progress shows again:** adding or renewing an account opens its sheet with the link, the code and a Cancel button. In v1.2.3 that sheet never appeared.
 
 ## What's new in v1.2
 
