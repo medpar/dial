@@ -453,11 +453,6 @@ impl Host {
         };
         let m = &*self.meter;
         let s = size_of(&el, None, None, m);
-        let room = self.view.bounds().size;
-        let at = point(
-            at.x.min(room.width - s.w - 8.0).max(8.0),
-            at.y.min(room.height - s.h - 8.0).max(8.0),
-        );
         let (v, nodes) = shown.get_or_insert_with(|| (Float::new(super::mtm()), vec![]));
         v.setFrame(ns(Rect {
             x: at.x.round(),
