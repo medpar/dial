@@ -5,7 +5,7 @@ use super::paint;
 use super::views::LinkButton;
 use crate::rt;
 use crate::ui::el::*;
-use crate::ui::style::{size, Size, Weight, BODY, LINK, PRIMARY, SMALL, WHITE};
+use crate::ui::style::{size, Font, Size, Weight, BODY, BODY_STRONG, LINK, PRIMARY, SMALL, WHITE};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -174,7 +174,8 @@ impl Control {
         match (self, k) {
             (Control::Button(v, t), Kind::Button(b)) => {
                 set_size(v, b.small);
-                let font = if b.small { SMALL } else { BODY };
+                let font = label_font(b);
+                v.setFont(Some(&paint::font(font)));
                 match b.look {
                     ButtonLook::Plain => v.setTitle(&text(&b.title)),
                     ButtonLook::Link => {
@@ -327,11 +328,12 @@ fn fill_popup(v: &NSPopUpButton, items: &[Option<String>]) {
 pub fn size_key(k: &Kind) -> Option<String> {
     Some(match k {
         Kind::Button(b) => format!(
-            "b|{}|{:?}|{:?}|{}|{}",
+            "b|{}|{:?}|{:?}|{}|{}|{}",
             b.title,
             b.symbol,
             b.look,
             b.small,
+            b.heading,
             b.menu.is_some()
         ),
         Kind::Popup(p) if p.quiet => return None,
@@ -366,17 +368,32 @@ pub fn natural_size(k: &Kind) -> Size {
             size(d, d)
         }
         Kind::Switch(_) => SWITCH,
-        Kind::Button(b) if b.menu.is_none() && b.look != ButtonLook::Link => bordered(b),
+        Kind::Button(b) if b.look == ButtonLook::Link => {
+            let words = paint::styled(&b.title, label_font(b), LINK).size().width;
+            size((words * 2.0).ceil() / 2.0, s.height.max(0.0))
+        }
+        Kind::Button(b) if b.menu.is_none() => bordered(b),
         _ => size(s.width.max(0.0), s.height.max(0.0)),
+    }
+}
+
+fn label_font(b: &Button) -> Font {
+    if b.heading && !paint::since_26() {
+        BODY_STRONG
+    } else if b.small {
+        SMALL
+    } else {
+        BODY
     }
 }
 
 /// SwiftUI's buttons are narrower than AppKit makes them.
 fn bordered(b: &Button) -> Size {
-    let (font, around, height) = if b.small {
-        (SMALL, 6.0, 16.0)
-    } else {
-        (BODY, 8.0, 20.0)
+    let font = label_font(b);
+    let (around, height) = match (b.small, font == SMALL) {
+        (true, true) => (6.0, 16.0),
+        (true, false) => (6.0, 18.0),
+        _ => (8.0, 20.0),
     };
     let words = paint::styled(&b.title, font, PRIMARY).size().width;
     let symbol = if b.symbol.is_some() { 19.0 } else { 0.0 };
@@ -397,6 +414,12 @@ impl Control {
                 left: 1.0,
                 bottom: 1.0,
                 right: 1.0,
+            },
+            // AppKit wants more room than the words take.
+            Control::Button(b, _) if !b.isBordered() => NSEdgeInsets {
+                left: 4.0,
+                right: 4.0,
+                ..b.alignmentRectInsets()
             },
             _ => v.alignmentRectInsets(),
         };

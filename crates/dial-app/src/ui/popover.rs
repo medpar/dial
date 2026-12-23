@@ -1007,6 +1007,8 @@ impl AccountRow<'_> {
             })
         };
         let el = symbol("ellipsis", 13.0)
+            // SwiftUI's menus keep room for an arrow.
+            .pad(0.0, 0.0, 0.0, 6.0)
             .frame(size, size)
             .background(bg, if big { 7.0 } else { 6.0 })
             .drop_menu(menu)

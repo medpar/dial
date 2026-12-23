@@ -21,6 +21,8 @@ pub struct Section {
     header: Option<El>,
     rows: Vec<El>,
     footer: Option<El>,
+    /// The footer starts where the box does.
+    flush: bool,
 }
 
 pub fn section(rows: Vec<El>) -> Section {
@@ -31,7 +33,12 @@ pub fn section(rows: Vec<El>) -> Section {
 }
 
 impl Section {
-    pub fn header(mut self, el: El) -> Section {
+    pub fn header(mut self, mut el: El) -> Section {
+        el.each(&mut |k| {
+            if let Kind::Button(b) = k {
+                b.heading = b.look != ButtonLook::Link;
+            }
+        });
         self.header = Some(el);
         self
     }
@@ -43,6 +50,12 @@ impl Section {
     pub fn footer(mut self, el: El) -> Section {
         self.footer = Some(el);
         self
+    }
+
+    /// Small print as wide as the box.
+    pub fn wide_note(mut self, s: impl Into<String>) -> Section {
+        self.flush = true;
+        self.footer(small_note(s).wide(Align::Start))
     }
 
     pub fn note(self, s: impl Into<String>) -> Section {
@@ -82,7 +95,10 @@ pub fn form(sections: Vec<Section>) -> El {
         if !rows.is_empty() {
             parts.push(group(rows));
         }
-        parts.extend(s.footer.map(|f| beside(f, Align::End)));
+        parts.extend(
+            s.footer
+                .map(|f| if s.flush { f } else { beside(f, Align::End) }),
+        );
         out.push(
             column(GAP, Align::Start, parts)
                 .pad(gap, 0.0, 0.0, 0.0)

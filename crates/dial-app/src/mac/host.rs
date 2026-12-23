@@ -40,7 +40,7 @@ pub struct Host {
     /// Runs after each drawing.
     after: RefCell<Option<Rc<dyn Fn()>>>,
     nodes: RefCell<Vec<Node>>,
-    tip: RefCell<Option<(Retained<Flipped>, Vec<Node>)>>,
+    tip: RefCell<Option<(Retained<Float>, Vec<Node>)>>,
     pending: Cell<bool>,
     meter: Rc<Meter>,
     me: Weak<Host>,
@@ -399,7 +399,7 @@ impl Host {
             at.x.min(room.width - s.w - 8.0).max(8.0),
             at.y.min(room.height - s.h - 8.0).max(8.0),
         );
-        let (v, nodes) = shown.get_or_insert_with(|| (Flipped::new(super::mtm()), vec![]));
+        let (v, nodes) = shown.get_or_insert_with(|| (Float::new(super::mtm()), vec![]));
         v.setFrame(ns(Rect {
             x: at.x.round(),
             y: at.y.round(),

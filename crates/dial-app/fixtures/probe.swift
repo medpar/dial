@@ -106,6 +106,10 @@ for size in [NSControl.ControlSize.small, .regular] {
 w2.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+    for (n, s) in [("chart.bar.xaxis", 13.0), ("chart.bar.fill", 13.0), ("server.rack", 13.0), ("clock", 13.0), ("circle", 14.0), ("checkmark.circle.fill", 14.0), ("arrow.left.arrow.right", 13.0), ("trash", 13.0), ("arrow.clockwise", 13.0)] {
+        let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: s, weight: .regular))!
+        print("symbol", n, s, i.size, i.alignmentRect)
+    }
     dump(w.contentView!, 0)
     print("-- by hand")
     dump(root, 0)

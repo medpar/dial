@@ -234,6 +234,8 @@ pub struct Button {
     pub symbol: Option<&'static str>,
     pub look: ButtonLook,
     pub small: bool,
+    /// Above a box of a form, where older systems make it bold.
+    pub heading: bool,
     pub enabled: bool,
     pub tint: Option<Color>,
     pub shortcut: Shortcut,
@@ -600,6 +602,7 @@ pub fn button(title: impl Into<String>, action: impl Fn() + 'static) -> El {
         symbol: None,
         look: ButtonLook::Plain,
         small: false,
+        heading: false,
         enabled: true,
         tint: None,
         shortcut: Shortcut::None,
@@ -708,6 +711,25 @@ pub fn canvas(
 // Modifiers
 
 impl El {
+    /// Calls `f` with everything in here.
+    pub fn each(&mut self, f: &mut dyn FnMut(&mut Kind)) {
+        f(&mut self.kind);
+        match &mut self.kind {
+            Kind::Stack { children, .. }
+            | Kind::Layers { children, .. }
+            | Kind::Flow { children, .. }
+            | Kind::Grid { children, .. }
+            | Kind::Fits { options: children } => children.iter_mut().for_each(|c| c.each(f)),
+            Kind::Pad { child, .. }
+            | Kind::Frame { child, .. }
+            | Kind::Natural { child }
+            | Kind::Share { child, .. }
+            | Kind::Panel { child, .. }
+            | Kind::Scroll { child, .. } => child.each(f),
+            _ => {}
+        }
+    }
+
     pub fn keyed(mut self, key: impl Into<String>) -> El {
         self.key = Some(key.into());
         self

@@ -386,7 +386,13 @@ impl Meter {
         if (w - exact).abs() < 1.5 {
             w = exact;
         }
-        size(w.max(0.0), s.height)
+        size(self.whole(w.max(0.0)), s.height)
+    }
+
+    /// Up to the next device pixel, as SwiftUI does it.
+    fn whole(&self, w: f64) -> f64 {
+        let scale = crate::ui::layout::Measure::scale(self);
+        (w * scale - 0.01).ceil() / scale
     }
 
     fn metrics(&self, f: Font) -> Size {
@@ -479,11 +485,9 @@ impl crate::ui::layout::Measure for Meter {
         if since_26() || NSScroller::preferredScrollerStyle(mtm) == NSScrollerStyle::Overlay {
             return 0.0;
         }
-        NSScroller::scrollerWidthForControlSize_scrollerStyle(
-            NSControlSize::Regular,
-            NSScrollerStyle::Legacy,
-            mtm,
-        )
+        let regular = NSControlSize::Regular;
+        NSScroller::scrollerWidthForControlSize_scrollerStyle(regular, NSScrollerStyle::Legacy, mtm)
+            - 0.5
     }
 
     fn scale(&self) -> f64 {

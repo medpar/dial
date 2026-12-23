@@ -281,7 +281,7 @@ fn guide(align: Align, el: &El, s: Size, m: &dyn Measure) -> f64 {
             let shown = visible(children);
             let sizes = stack_sizes(Axis::Row, *spacing, &shown, Some(s.w), Some(s.h), m);
             let (above, below) = extents(*own, &shown, &sizes, m);
-            let text = shown.iter().zip(&sizes).find(|(c, _)| has_text(c));
+            let text = shown.iter().zip(&sizes).find(|(c, _)| has_line(c));
             text.map_or(s.h / 2.0, |(c, cs)| {
                 cross(*own, c, *cs, above, above + below, m) + guide(align, c, *cs, m)
             })
@@ -294,14 +294,14 @@ fn guide(align: Align, el: &El, s: Size, m: &dyn Measure) -> f64 {
     }
 }
 
-fn has_text(el: &El) -> bool {
+fn has_line(el: &El) -> bool {
     match &el.kind {
-        Kind::Text(_) => true,
+        Kind::Text(_) | Kind::Button(_) => true,
         Kind::Pad { child, .. }
         | Kind::Panel { child, .. }
         | Kind::Natural { child }
-        | Kind::Frame { child, .. } => has_text(child),
-        Kind::Stack { children, .. } => children.iter().any(has_text),
+        | Kind::Frame { child, .. } => has_line(child),
+        Kind::Stack { children, .. } => children.iter().any(has_line),
         _ => false,
     }
 }

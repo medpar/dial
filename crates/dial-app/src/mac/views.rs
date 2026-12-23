@@ -546,7 +546,7 @@ impl Plot {
 // Containers
 
 define_class!(
-    /// Counts down from the top, as the layout does. Lets clicks through.
+    /// Counts down from the top, as the layout does.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "DialFlipped"]
@@ -557,19 +557,34 @@ define_class!(
         fn flipped(&self) -> bool {
             true
         }
-
-        #[unsafe(method_id(hitTest:))]
-        fn hit(&self, p: NSPoint) -> Option<Retained<NSView>> {
-            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: p] };
-            let me: &NSView = self;
-            hit.filter(|v| !std::ptr::eq(&**v, me))
-        }
     }
 );
 
 impl Flipped {
     pub fn new(mtm: MainThreadMarker) -> Retained<Flipped> {
         unsafe { msg_send![Flipped::alloc(mtm), init] }
+    }
+}
+
+define_class!(
+    /// Holds what floats under the pointer. Clicks and scrolling go to what
+    /// is behind it.
+    #[unsafe(super(Flipped, NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "DialFloat"]
+    pub struct Float;
+
+    impl Float {
+        #[unsafe(method_id(hitTest:))]
+        fn hit(&self, _p: NSPoint) -> Option<Retained<NSView>> {
+            None
+        }
+    }
+);
+
+impl Float {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Float> {
+        unsafe { msg_send![Float::alloc(mtm), init] }
     }
 }
 

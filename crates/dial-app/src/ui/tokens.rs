@@ -189,10 +189,10 @@ impl TokensPage {
             section(self.activity(d, &v)).titled("Activity"),
             section(self.subscriptions(d, &v))
                 .titled("Subscriptions")
-                .footer(small_note("API value is what the same tokens would cost at each provider's list prices. Plans are prorated by day.").wide(Align::Start)),
+                .wide_note("API value is what the same tokens would cost at each provider's list prices. Plans are prorated by day."),
             section(sessions(d, s)).titled("Top sessions"),
             section(insights(d, &v)).titled("Insights"),
-            section(self.data(d)).titled("Data").footer(small_note("Dial reads the transcripts Claude Code, Claude Desktop, Codex, Antigravity and Gemini CLI keep on this Mac and on your servers, and keeps what it has read even after the apps delete old logs. Personal plans have no usage history API; connect an Admin API key to add an organization's API usage.").wide(Align::Start)),
+            section(self.data(d)).titled("Data").wide_note("Dial reads the transcripts Claude Code, Claude Desktop, Codex, Antigravity and Gemini CLI keep on this Mac and on your servers, and keeps what it has read even after the apps delete old logs. Personal plans have no usage history API; connect an Admin API key to add an organization's API usage."),
         ])
     }
 
@@ -258,7 +258,7 @@ impl TokensPage {
         page_header(
             vec![page_title("Tokens & Cost")],
             text(parts.join(" · ")).color(SECONDARY).lines(1),
-            vec![sync, more_menu("More", menu)],
+            vec![sync.pad(0.0, 0.0, 0.0, 4.0), more_menu("More", menu)],
         )
     }
 
