@@ -27,13 +27,16 @@ pub enum Sizing {
     Fit(f64, Box<dyn Fn(Size)>),
 }
 
+/// Handles a selector such as `moveDown:`, or says it doesn't.
+type Command = Box<dyn Fn(&str) -> bool>;
+
 pub struct Host {
     pub view: Retained<HostView>,
     pub screen: Rc<dyn Screen>,
     sizing: Sizing,
     /// Wants arrow keys and Return.
     pub keys: bool,
-    commands: RefCell<Option<Box<dyn Fn(&str) -> bool>>>,
+    commands: RefCell<Option<Command>>,
     /// Runs after each drawing.
     after: RefCell<Option<Rc<dyn Fn()>>>,
     nodes: RefCell<Vec<Node>>,

@@ -553,6 +553,8 @@ struct Scheduler {
 }
 
 type Done = Box<dyn FnOnce()>;
+#[cfg(target_os = "macos")]
+type Work = Rc<dyn Fn(Done)>;
 
 #[cfg(target_os = "macos")]
 impl Scheduler {
@@ -563,7 +565,7 @@ impl Scheduler {
         // The block runs on a queue of the system's choosing, so the work
         // itself stays here and is only looked up from the main thread.
         thread_local! {
-            static WORK: RefCell<Option<Rc<dyn Fn(Done)>>> = const { RefCell::new(None) };
+            static WORK: RefCell<Option<Work>> = const { RefCell::new(None) };
         }
         WORK.with(|w| *w.borrow_mut() = Some(Rc::new(work)));
 

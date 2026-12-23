@@ -8,6 +8,10 @@ use std::rc::Rc;
 
 pub type Action = Rc<dyn Fn()>;
 pub type MenuFn = Rc<dyn Fn() -> Vec<MenuItem>>;
+/// What to show next to the pointer in something of this size, and where.
+pub type TipFn = Rc<dyn Fn(Size, Point) -> Option<(Point, El)>>;
+/// Sizes already worked out, with the width and height offered for them.
+type Sizes = RefCell<Vec<(Option<f64>, Option<f64>, Size)>>;
 
 #[derive(Clone)]
 pub enum MenuItem {
@@ -310,8 +314,7 @@ pub struct DayPicker {
 #[derive(Clone)]
 pub struct Canvas {
     pub draw: Rc<dyn Fn(Size, Option<Point>) -> Vec<Op>>,
-    /// What to show next to the pointer, and where.
-    pub tip: Option<Rc<dyn Fn(Size, Point) -> Option<(Point, El)>>>,
+    pub tip: Option<TipFn>,
     pub height: Rc<dyn Fn(f64) -> f64>,
     pub label: String,
 }
@@ -402,7 +405,7 @@ pub struct El {
     pub key: Option<String>,
     /// Gets its space before siblings with less.
     pub priority: i32,
-    pub(super) sizes: RefCell<Vec<(Option<f64>, Option<f64>, Size)>>,
+    pub(super) sizes: Sizes,
 }
 
 impl From<Kind> for El {

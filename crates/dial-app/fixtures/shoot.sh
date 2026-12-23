@@ -30,7 +30,7 @@ PLIST
 codesign --force --deep --sign - "$app" 2>/dev/null
 
 # The pointer, for what accessibility can't reach.
-swiftc -O "$here/tap.swift" -o "$app/../tap" 2>/dev/null
+clang -framework ApplicationServices "$here/tap.c" -o "$app/../tap"
 tap() { "$app/../tap" "$@"; }
 
 pid=""
