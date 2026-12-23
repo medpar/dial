@@ -393,7 +393,7 @@ impl Screen for Toast {
             Align::Center,
             vec![
                 symbol(toast_symbol(t.ok), 13.0).color(if t.ok { GREEN } else { CAUTION }),
-                text(t.text).lines(2),
+                text(t.text).color(GLASS_PRIMARY).lines(2),
             ],
         )
         .pad_xy(14.0, 8.0)

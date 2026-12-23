@@ -192,6 +192,13 @@ tip 370 tip-add
 tap 168 86; sleep 1.5; tip 168 tip-sidebar-hidden
 quit
 
+# What just happened, at the bottom.
+launch DIAL_OPEN_MANAGER=1
+menu 'set frontmost to true'
+menu 'set position of window 1 to {60, 60}'
+tap 920 158; pick "Close"; shot toast 0.3
+quit
+
 # Pages in windows of all sizes, without and with the sidebar.
 launch DIAL_OPEN_MANAGER=1
 menu 'set frontmost to true'

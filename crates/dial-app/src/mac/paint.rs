@@ -474,15 +474,12 @@ impl crate::ui::layout::Measure for Meter {
         }
     }
 
-    fn scroll_margin(&self) -> f64 {
-        let mtm = super::mtm();
-        // Always visible scroll bars get room, on the other side as well.
-        if since_26() || NSScroller::preferredScrollerStyle(mtm) == NSScrollerStyle::Overlay {
-            return 0.0;
+    fn page_width(&self) -> f64 {
+        if since_26() {
+            744.0
+        } else {
+            640.0
         }
-        let regular = NSControlSize::Regular;
-        NSScroller::scrollerWidthForControlSize_scrollerStyle(regular, NSScrollerStyle::Legacy, mtm)
-            - 0.5
     }
 
     fn scale(&self) -> f64 {

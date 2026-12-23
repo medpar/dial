@@ -103,6 +103,28 @@ for size in [NSControl.ControlSize.small, .regular] {
     let q = NSPopUpButton(frame: .zero, pullsDown: true); q.addItems(withTitles: ["Menu"]); q.controlSize = size; q.font = p.font; add(q, 340)
     y += 34
 }
+// Shadows around a material, in every way that could work.
+final class Flat: NSView { override var isFlipped: Bool { true }; override var wantsUpdateLayer: Bool { true } }
+let w4 = NSWindow(contentRect: NSRect(x: 760, y: 680, width: 520, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+let stage = Flat(); stage.wantsLayer = true; w4.contentView = stage
+print("clips by default", NSView().clipsToBounds)
+for k in 0..<4 {
+    let holder = Flat(frame: NSRect(x: 20 + Double(k) * 125, y: 40, width: 100, height: 60))
+    let box = Flat(frame: holder.bounds); box.wantsLayer = true
+    let blur = NSVisualEffectView(frame: box.bounds); blur.material = .popover; blur.blendingMode = .withinWindow; blur.state = .active; blur.wantsLayer = true; blur.layer!.cornerRadius = 8; blur.layer!.masksToBounds = true
+    box.addSubview(blur); holder.addSubview(box); stage.addSubview(holder)
+    if k != 1 { holder.clipsToBounds = false; box.clipsToBounds = false }
+    let l = box.layer!, shape = NSBezierPath(roundedRect: box.bounds, xRadius: 8, yRadius: 8)
+    if k < 2 {
+        let shade = CALayer(), mask = CAShapeLayer(); mask.fillRule = .evenOdd; shade.mask = mask; l.insertSublayer(shade, at: 0)
+        shade.frame = box.bounds; shade.shadowPath = shape.cgPath; shade.shadowColor = .black; shade.shadowOpacity = 0.6; shade.shadowRadius = 4
+        let around = NSBezierPath(rect: box.bounds.insetBy(dx: -30, dy: -30)); around.append(shape); mask.frame = box.bounds; mask.path = around.cgPath
+    } else {
+        l.shadowColor = .black; l.shadowOpacity = 0.6; l.shadowRadius = 4
+        if k == 2 { l.shadowPath = shape.cgPath }
+    }
+}
+w4.makeKeyAndOrderFront(nil)
 w2.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

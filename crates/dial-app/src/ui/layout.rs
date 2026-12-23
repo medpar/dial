@@ -22,9 +22,10 @@ pub trait Measure {
     fn switch_drop(&self) -> f64 {
         0.5
     }
-    /// What a page that scrolls leaves free on both sides.
-    fn scroll_margin(&self) -> f64 {
-        0.0
+
+    /// Pages don't get wider than this, their margins included.
+    fn page_width(&self) -> f64 {
+        744.0
     }
 }
 
@@ -617,8 +618,8 @@ fn put<'a>(
                 Kind::Scroll {
                     show: key, child, ..
                 } => {
-                    let margin = m.scroll_margin();
-                    let w = (at.w - 2.0 * margin).max(0.0);
+                    let w = at.w.min(m.page_width());
+                    let margin = (at.w - w) / 2.0;
                     let s = size_of(child, Some(w), None, m);
                     content = size(at.w, s.h.max(at.h));
                     let inner = rect(margin, 0.0, w, s.h);

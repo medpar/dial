@@ -94,17 +94,20 @@ impl Scale {
 // Tooltip
 
 fn tooltip(title: String, subtitle: Option<String>, rows: Vec<(Color, String, String)>) -> El {
-    let mut parts = vec![text(title).font(SMALL_STRONG)];
-    parts.extend(subtitle.map(|s| text(s).font(SMALL).color(SECONDARY)));
+    let mut parts = vec![text(title).font(SMALL_STRONG).color(GLASS_PRIMARY)];
+    parts.extend(subtitle.map(|s| text(s).font(SMALL).color(GLASS_SECONDARY)));
     parts.extend(rows.into_iter().map(|(c, name, value)| {
         row(
             6.0,
             Align::Center,
             vec![
                 fill(c, 2.0).frame(8.0, 8.0),
-                text(name).font(SMALL).middle(),
+                text(name).font(SMALL).color(GLASS_PRIMARY).middle(),
                 spacer(8.0),
-                text(value).font(SMALL.digits()).priority(1),
+                text(value)
+                    .font(SMALL.digits())
+                    .color(GLASS_PRIMARY)
+                    .priority(1),
             ],
         )
     }));

@@ -37,6 +37,9 @@ const fn base(base: Base) -> Color {
 pub const PRIMARY: Color = base(Base::Primary);
 pub const SECONDARY: Color = base(Base::Secondary);
 pub const TERTIARY: Color = base(Base::Tertiary);
+/// Words on something that blurs what is behind it.
+pub const GLASS_PRIMARY: Color = rgb(0x464646, 0xe9e9e9);
+pub const GLASS_SECONDARY: Color = rgb(0x7f7f7f, 0x7c7c7c);
 pub const ACCENT: Color = base(Base::Accent);
 pub const LINK: Color = base(Base::Link);
 pub const WINDOW_BACKGROUND: Color = base(Base::WindowBackground);

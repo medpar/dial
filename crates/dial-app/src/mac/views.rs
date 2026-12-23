@@ -631,7 +631,10 @@ define_class!(
 
 impl Float {
     pub fn new(mtm: MainThreadMarker) -> Retained<Float> {
-        unsafe { msg_send![Float::alloc(mtm), init] }
+        let v: Retained<Float> = unsafe { msg_send![Float::alloc(mtm), init] };
+        // The shadow lies outside.
+        v.setClipsToBounds(false);
+        v
     }
 }
 
@@ -756,7 +759,10 @@ define_class!(
 impl HostView {
     pub fn new(mtm: MainThreadMarker) -> Retained<HostView> {
         let this = HostView::alloc(mtm).set_ivars(RefCell::default());
-        unsafe { msg_send![super(this), init] }
+        let v: Retained<HostView> = unsafe { msg_send![super(this), init] };
+        // A toast casts its shadow outside.
+        v.setClipsToBounds(false);
+        v
     }
 
     fn run(&self, e: &NSEvent) -> bool {
