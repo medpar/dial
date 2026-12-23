@@ -144,7 +144,7 @@ def normalise(text, start, lineages):
     def lin(m): return m.group(1) + lineages.setdefault(m.group(2), f"<lineage{len(lineages)}>") + '"'
     text = re.sub(r'("lineage": ?")([0-9a-f]{16})"', lin, text)
     text = re.sub(r"dial-agy-usage-[0-9A-Za-z]+|login-[0-9A-Za-z]+|\.signin-[0-9A-Za-z]+", "<tmpdir>", text)
-    text = re.sub(r'("pid": ?|\(pid )[1-9]\d*', r"\1<pid>", text)
+    text = re.sub(r'("(?:desktop_)?pid": ?|\(pid )[1-9]\d*', r"\1<pid>", text)
     text = re.sub(r"(parse agy usage|bad request|parse [^:]*): (invalid character[^\"\n]*|expected [^\"\n]*|EOF [^\"\n]*|unexpected end[^\"\n]*|key must[^\"\n]*)", r"\1: <json error>", text)
     text = text.replace("\\u0026", "&").replace("\\u003c", "<").replace("\\u003e", ">")
     text = text.replace("1.2.3", "<ver>").replace("2.0.0", "<ver>").replace('"1.0.0"', '"<ver>"').replace("dial 1.0.0", "dial <ver>")
@@ -161,6 +161,7 @@ def snapshot(root, start, lineages):
             if not os.path.exists(p) and not os.path.islink(p): continue
             if r.startswith(("Applications/", "Library/")) and not r.startswith(("Library/Application Support/Claude/", "Library/Application Support/Codex/")): continue
             if os.path.islink(p): out[r] = "-> " + os.readlink(p); continue
+            if f == "apps.log": time.sleep(1.5)  # the apps write it after dial is done
             data = open(p, "rb").read()
             if data[:4] in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"): out[r] = "<binary>"; continue
             if f == "ssh.log": data = b"\n".join(sorted(data.split(b"\n")))
@@ -168,7 +169,7 @@ def snapshot(root, start, lineages):
             except UnicodeDecodeError: text = repr(data[:200])
             out[r] = oct(stat.S_IMODE(os.stat(p).st_mode)) + "\n" + text
     if MAC: out.update(secrets(root, start, lineages))
-    return out
+    return {re.sub(r"\.trash/\d{8}-\d{6}\.\d+", ".trash/<when>", k): v for k, v in out.items()}
 
 def security(home, *a, **kw):
     return subprocess.run(["/usr/bin/security", *a], env={"HOME": home, "PATH": "/usr/bin:/bin", "USER": "tester"}, capture_output=True, text=True, timeout=30, **kw)
