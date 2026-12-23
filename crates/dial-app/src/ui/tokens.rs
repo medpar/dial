@@ -1147,7 +1147,7 @@ fn mix(s: &Slice) -> Vec<El> {
         let share = f::percent(n as f64 / t.tokens.max(1) as f64);
         let words = vec![text(name), text(what).font(SMALL).color(SECONDARY)];
         let label = vec![swatch(color), column(1.0, Align::Start, words)];
-        detailed_with(
+        labeled(
             row(8.0, Align::Center, label),
             row(
                 10.0,
@@ -1188,7 +1188,7 @@ fn sessions(d: &Dashboard, s: &Slice) -> Vec<El> {
                 .color(SECONDARY)
                 .middle(),
         ];
-        detailed_with(
+        labeled(
             column(2.0, Align::Start, words),
             figure(value(big), Some(small)).priority(1),
         )
@@ -1218,7 +1218,7 @@ fn insights(d: &Dashboard, v: &Figures) -> Vec<El> {
         .into_iter()
         .chain(d.slice_insights(&v.slice, filter));
     all.map(|i| {
-        detailed_with(
+        labeled(
             with_icon(symbol(i.symbol, 13.0), text(i.title)),
             figure(value(i.value), i.detail),
         )

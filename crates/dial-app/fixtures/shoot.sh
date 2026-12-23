@@ -29,6 +29,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --deep --sign - "$app" 2>/dev/null
 
+# The pointer, for what accessibility can't reach.
+swiftc -O "$here/tap.swift" -o "$app/../tap" 2>/dev/null
+tap() { "$app/../tap" "$@"; }
+
 pid=""
 launch() { # env assignments…
   env "$@" "$app/Contents/MacOS/Dial" >>"$out/app.log" 2>&1 &
@@ -43,7 +47,7 @@ quit() {
 shot() {
   sleep "${2:-1}"
   if ! kill -0 "$pid" 2>/dev/null; then echo "✗ $1: the app is gone" | tee -a "$out/failed.txt"; return; fi
-  screencapture -x "$out/$1.png"
+  screencapture -x -m "$out/$1.png"
   echo "✓ $1"
 }
 keys() { osascript -e "tell application \"System Events\" to $1" 2>>"$out/keys.log"; }
@@ -107,15 +111,13 @@ launch DIAL_OPEN_ON_LAUNCH=1
 key n; shot sheet-task 3
 quit
 
-# Sheets, through the toolbar's Add menu. Clicking it only returns once the
-# menu is closed, so that happens on the side.
-add() { # what to type to find the item
-  menu 'click menu button 1 of toolbar 1 of window 1' &
-  sleep 1.5; keys "keystroke \"$1\""; code 36; sleep 1.5
-}
+# Sheets, through the toolbar's Add menu.
 launch DIAL_OPEN_MANAGER=1
-menu 'click menu button 1 of toolbar 1 of window 1' &
-shot menu-add 1.5; code 53
+menu 'set position of window 1 to {60, 60}'
+tap 370 86; shot menu-add 1.5; code 53; sleep 1
+add() { # what to type to find the item
+  tap 370 86; sleep 1.5; keys "keystroke \"$1\""; sleep 0.5; code 36; sleep 1.5
+}
 add Serv; shot sheet-server; code 53; sleep 1
 add Codex; shot sheet-account; code 53; sleep 1
 key ","; sleep 1

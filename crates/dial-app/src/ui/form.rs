@@ -61,12 +61,15 @@ pub fn small_note(s: impl Into<String>) -> El {
 /// The sections in one column. It doesn't scroll by itself.
 pub fn form(sections: Vec<Section>) -> El {
     let mut out: Vec<El> = Vec::new();
+    let mut footed = false;
     for (i, s) in sections.into_iter().enumerate() {
         let gap = match (i, &s.header) {
             (0, _) => 0.0,
             (_, Some(_)) => HEADER_GAP,
+            _ if footed => HEADER_GAP,
             _ => GAP,
         };
+        footed = s.footer.is_some();
         let mut parts = Vec::new();
         let beside = |el: El| el.wide(Align::Start).pad_xy(ROW, 0.0);
         parts.extend(s.header.map(beside));
@@ -113,29 +116,16 @@ fn group(rows: Vec<El>) -> El {
     )
 }
 
-/// A row with a name on the left and a control or value on the right.
+/// A row with a name on the left and a control or value on the right, beside
+/// the name's first line.
 pub fn labeled(label: El, control: El) -> El {
-    // Controls are taller than text; the row only grows by what sticks out.
-    row(
-        8.0,
-        Align::Center,
-        vec![label, spacer(8.0), control.pad(-2.0, 0.0, -2.0, 0.0)],
-    )
+    row(8.0, Align::LeadingLine, vec![label, spacer(8.0), control])
 }
 
-/// The same with a line of detail under the name; the control sits beside
-/// the name.
+/// The same with a line of detail under the name.
 pub fn detailed(label: El, detail: impl Into<String>, control: El) -> El {
     let words = vec![label, text(detail).font(SMALL).color(SECONDARY)];
-    detailed_with(column(2.0, Align::Start, words), control)
-}
-
-pub fn detailed_with(words: El, control: El) -> El {
-    row(
-        8.0,
-        Align::FirstLine,
-        vec![words, spacer(8.0), control.pad(-4.0, 0.0, -4.0, 0.0)],
-    )
+    labeled(column(2.0, Align::Start, words), control)
 }
 
 /// Two lines on the right: the figure and what it means.

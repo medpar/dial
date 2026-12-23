@@ -257,14 +257,13 @@ impl Host {
         let native = match &p.el.kind {
             Kind::Panel { .. } => Native::Box(BoxView::new(mtm)),
             Kind::Scroll { .. } => {
-                let (v, doc) = (NSScrollView::new(mtm), Flipped::new(mtm));
+                let (v, doc) = (Scroller::new(mtm), Flipped::new(mtm));
                 v.setDrawsBackground(false);
                 v.setBorderType(NSBorderType::NoBorder);
                 v.setHasVerticalScroller(true);
                 v.setAutohidesScrollers(true);
-                v.setScrollerStyle(NSScrollerStyle::Overlay);
                 v.setDocumentView(Some(&doc));
-                Native::Scroll(v, doc, Shown::default())
+                Native::Scroll(Retained::into_super(v), doc, Shown::default())
             }
             Kind::Text(_) => Native::Label(plain_label(mtm), None),
             Kind::Symbol(_) => Native::Glyph(Glyph::new(mtm), None),
@@ -360,8 +359,7 @@ impl Host {
             (Native::Control(c), k) => {
                 c.update(k);
                 if moved {
-                    let v = c.view();
-                    v.setFrame(v.frameForAlignmentRect(frame));
+                    c.place(frame);
                 }
             }
             _ => {}

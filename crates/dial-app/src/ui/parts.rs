@@ -58,7 +58,6 @@ pub fn icon_button(
 pub fn more_menu(help: impl Into<String>, menu: impl Fn() -> Vec<MenuItem> + 'static) -> El {
     let help = help.into();
     symbol("ellipsis.circle", 13.0)
-        .color(SECONDARY)
         .frame(22.0, 22.0)
         .drop_menu(menu)
         .help(help.clone())

@@ -305,6 +305,12 @@ fn extents(align: Align, children: &[&El], sizes: &[Size], m: &dyn Measure) -> (
                     (f64::max(a, g), f64::max(b, s.h - g))
                 })
         }
+        Align::LeadingLine => {
+            let (above, below) = extents(Align::FirstLine, children, sizes, m);
+            let first = children.first().zip(sizes.first());
+            let line = first.map(|(c, s)| guide(align, c, *s, m));
+            (line.unwrap_or(above), below)
+        }
         _ => (0.0, sizes.iter().map(|s| s.h).fold(0.0, f64::max)),
     }
 }
@@ -312,7 +318,7 @@ fn extents(align: Align, children: &[&El], sizes: &[Size], m: &dyn Measure) -> (
 /// Where a row's child starts, down from the row's top.
 fn cross(align: Align, el: &El, s: Size, above: f64, height: f64, m: &dyn Measure) -> f64 {
     match align {
-        Align::FirstLine | Align::Baseline => above - guide(align, el, s, m),
+        Align::FirstLine | Align::LeadingLine | Align::Baseline => above - guide(align, el, s, m),
         _ => along(align, s.h, height),
     }
 }
@@ -787,6 +793,18 @@ pub mod tests {
         );
         let f = frames(&el, 300.0, 36.0);
         assert_eq!((f[0].y, f[2].y), (4.0, 0.0));
+    }
+
+    #[test]
+    fn controls_stick_out_of_their_row() {
+        let el = row(
+            8.0,
+            Align::LeadingLine,
+            vec![text("Title"), button("Go", || {})],
+        );
+        assert_eq!(size_of(&el, Some(300.0), None, &Fake).h, 20.0);
+        let f = frames(&el, 300.0, 20.0);
+        assert_eq!((f[0].y, f[1].y), (0.0, -4.0));
     }
 
     #[test]

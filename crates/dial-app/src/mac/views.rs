@@ -567,6 +567,33 @@ impl Flipped {
 }
 
 define_class!(
+    /// Scrolls below its scroller, also where that is always visible.
+    #[unsafe(super(NSScrollView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "DialScroller"]
+    pub struct Scroller;
+
+    impl Scroller {
+        #[unsafe(method(tile))]
+        fn arrange(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), tile];
+            }
+            let clip = self.contentView();
+            if clip.frame().size.width < self.bounds().size.width {
+                clip.setFrame(self.bounds());
+            }
+        }
+    }
+);
+
+impl Scroller {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Scroller> {
+        unsafe { msg_send![Scroller::alloc(mtm), init] }
+    }
+}
+
+define_class!(
     /// The root of a screen.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]

@@ -84,6 +84,9 @@ pub enum Align {
     End,
     /// In a row: the middles of everyone's first lines meet.
     FirstLine,
+    /// The same, but the first child decides where the line is: whatever is
+    /// taller sticks out at the top.
+    LeadingLine,
     /// In a row: first baselines meet.
     Baseline,
 }

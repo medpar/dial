@@ -22,6 +22,7 @@ jobs:
           restore-keys: ui-${{ hashFiles('Cargo.lock') }}-
       - run: cargo build -p dial-app
       - run: cargo test -p dial-app
+      - run: crates/dial-app/fixtures/retina.sh shots
       - run: crates/dial-app/fixtures/shoot.sh target/debug/dial-app shots
       - uses: actions/upload-artifact@v4
         if: always()
@@ -35,6 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cd macos && swift build -c release
+      - run: crates/dial-app/fixtures/retina.sh shots
       - run: crates/dial-app/fixtures/shoot.sh "$(cd macos && swift build -c release --show-bin-path)/Dial" shots
       - uses: actions/upload-artifact@v4
         if: always()

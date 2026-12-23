@@ -993,7 +993,10 @@ mod tests {
     fn weeks_start_where_the_mac_says() {
         let wed = cal::parse_day("2026-12-23").unwrap();
         let start = Unit::Week.start(wed);
-        assert_eq!(cal::weekday(start) as i64, sys::first_weekday().rem_euclid(7));
+        assert_eq!(
+            cal::weekday(start) as i64,
+            sys::first_weekday().rem_euclid(7)
+        );
         assert!((wed - 6..=wed).contains(&start));
         assert_eq!(
             cal::day_string(Unit::Month.end(Unit::Month.start(wed))),

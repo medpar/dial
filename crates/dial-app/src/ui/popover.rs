@@ -235,7 +235,7 @@ impl Popover {
                 )
                 .small()
                 .help("Open the Dial window"),
-                symbol("ellipsis.circle", 14.0)
+                symbol("ellipsis.circle", 13.0)
                     .frame(22.0, 22.0)
                     .drop_menu(with!(me => move || me.menu()))
                     .help("More")
@@ -993,7 +993,7 @@ impl AccountRow<'_> {
     fn more_tile(&self, size: f64) -> El {
         let (store, p, kind) = (self.store, self.p, self.kind);
         let key = format!("{}:more", p.id);
-        let (fg, bg) = Tone::Neutral.colors(self.ui.hot(&key));
+        let (_, bg) = Tone::Neutral.colors(self.ui.hot(&key));
         let big = size >= 25.0;
         let menu = {
             let id = p.id.clone();
@@ -1006,9 +1006,7 @@ impl AccountRow<'_> {
                 account_menu(&store, kind, &p, extras)
             })
         };
-        let el = symbol("ellipsis", if big { 11.5 } else { 10.0 })
-            .weight(Weight::Semibold)
-            .color(fg)
+        let el = symbol("ellipsis", 13.0)
             .frame(size, size)
             .background(bg, if big { 7.0 } else { 6.0 })
             .drop_menu(menu)

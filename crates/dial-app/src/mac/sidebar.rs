@@ -200,6 +200,24 @@ define_class!(
             }
         }
 
+        #[unsafe(method_id(tableView:rowViewForRow:))]
+        fn row_view(&self, _t: &NSTableView, _row: isize) -> Option<Retained<NSTableRowView>> {
+            Some(Retained::into_super(Band::new(self.mtm())))
+        }
+
+        #[unsafe(method_id(tableView:typeSelectStringForTableColumn:row:))]
+        fn typed(
+            &self,
+            _t: &NSTableView,
+            _c: Option<&NSTableColumn>,
+            row: isize,
+        ) -> Option<Retained<NSString>> {
+            self.line(row).and_then(|l| match l {
+                Line::Row(r) => Some(NSString::from_str(&r.title)),
+                _ => None,
+            })
+        }
+
         #[unsafe(method(tableView:shouldSelectRow:))]
         fn selectable(&self, _t: &NSTableView, row: isize) -> bool {
             self.line(row).is_some_and(|l| l.section().is_some())
@@ -267,7 +285,7 @@ fn header(title: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let v = HeaderCell::new(mtm);
     let label = plain_label(mtm);
     let style = font(11.0, Weight::Semibold);
-    label.setAttributedStringValue(&paint::styled(title, style, SECONDARY.opacity(0.7)));
+    label.setAttributedStringValue(&paint::styled(title, style, SECONDARY.opacity(0.66)));
     label.sizeToFit();
     v.addSubview(&label);
     Retained::into_super(v)
@@ -304,7 +322,47 @@ impl HeaderCell {
     }
 }
 
+define_class!(
+    /// Paints the selection the way SwiftUI's lists do.
+    #[unsafe(super(NSTableRowView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "DialSideBand"]
+    struct Band;
+
+    impl Band {
+        #[unsafe(method(drawSelectionInRect:))]
+        fn draw(&self, _dirty: NSRect) {
+            let color = if self.isEmphasized() {
+                NSColor::selectedContentBackgroundColor()
+            } else {
+                NSColor::unemphasizedSelectedContentBackgroundColor()
+            };
+            color.setFill();
+            let r = NSInsetRect(self.bounds(), 10.0, 0.0);
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, 8.0, 8.0).fill();
+        }
+
+        #[unsafe(method(interiorBackgroundStyle))]
+        fn style(&self) -> NSBackgroundStyle {
+            if self.isSelected() && self.isEmphasized() {
+                NSBackgroundStyle::Emphasized
+            } else {
+                NSBackgroundStyle::Normal
+            }
+        }
+    }
+);
+
+impl Band {
+    fn new(mtm: MainThreadMarker) -> Retained<Band> {
+        unsafe { msg_send![Band::alloc(mtm), init] }
+    }
+}
+
 struct Parts {
+    /// The colors of the symbol and the text while the row isn't selected.
+    ink: Cell<(Color, Color)>,
+    wide: Cell<f64>,
     icon: Retained<Glyph>,
     busy: Retained<NSProgressIndicator>,
     label: Retained<NSTextField>,
@@ -327,6 +385,14 @@ define_class!(
             }
             self.arrange();
         }
+
+        #[unsafe(method(setBackgroundStyle:))]
+        fn restyle(&self, s: NSBackgroundStyle) {
+            unsafe {
+                let _: () = msg_send![super(self), setBackgroundStyle: s];
+            }
+            self.tint();
+        }
     }
 );
 
@@ -336,6 +402,8 @@ impl SideCell {
         busy.setStyle(NSProgressIndicatorStyle::Spinning);
         busy.setControlSize(NSControlSize::Small);
         let this = SideCell::alloc(mtm).set_ivars(Parts {
+            ink: Cell::new((PRIMARY, PRIMARY)),
+            wide: Cell::default(),
             icon: Glyph::new(mtm),
             busy,
             label: plain_label(mtm),
@@ -347,8 +415,18 @@ impl SideCell {
         for part in [&**p.icon, &p.busy, &p.label, &p.tag, &p.alert] as [&NSView; 5] {
             v.addSubview(part);
         }
-        unsafe { v.setTextField(Some(&p.label)) };
         v
+    }
+
+    /// Text and plain symbols turn white on the selection.
+    fn tint(&self) {
+        let p = self.ivars();
+        let lit = self.backgroundStyle() == NSBackgroundStyle::Emphasized;
+        let (icon, text) = p.ink.get();
+        let on = |c: Color, plain: bool| if lit && plain { WHITE } else { c };
+        p.icon
+            .setContentTintColor(Some(&paint::color(on(icon, icon == PRIMARY))));
+        p.label.setTextColor(Some(&paint::color(on(text, true))));
     }
 
     fn set(&self, r: &SideRow) {
@@ -356,7 +434,9 @@ impl SideCell {
         let busy = r.glyph == Icon::Busy;
         p.icon.setHidden(busy);
         p.busy.setHidden(!busy);
+        let mut icon = PRIMARY;
         if let Icon::Symbol(name, color) = &r.glyph {
+            icon = *color;
             p.icon.set(&Symbol {
                 name: name.to_string(),
                 size: 14.0,
@@ -364,17 +444,17 @@ impl SideCell {
                 color: *color,
                 spin: false,
             });
-            // Plain symbols turn white with the text when selected.
-            let plain = (*color == PRIMARY).then_some(&**p.icon);
-            unsafe { self.setImageView(plain.map(|v| v as &NSImageView)) };
             unsafe { p.busy.stopAnimation(None) };
         } else {
             unsafe { p.busy.startAnimation(None) };
         }
         p.label.setStringValue(&NSString::from_str(&r.title));
         p.label.setFont(Some(&paint::font(BODY)));
-        let ink = if r.dimmed { SECONDARY } else { PRIMARY };
-        p.label.setTextColor(Some(&paint::color(ink)));
+        p.wide
+            .set(paint::styled(&r.title, BODY, PRIMARY).size().width.ceil());
+        p.ink
+            .set((icon, if r.dimmed { SECONDARY } else { PRIMARY }));
+        self.tint();
         p.label.setMaximumNumberOfLines(1);
         p.label
             .setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
@@ -408,11 +488,12 @@ impl SideCell {
         let alert = if p.alert.isHidden() { 0.0 } else { DOT + 4.0 };
         let tag = if p.tag.isHidden() { 0.0 } else { DOT + 6.0 };
         let room = (row.width - EDGE - alert - TEXT - tag).max(0.0);
-        let label = p.label.intrinsicContentSize();
-        let wide = label.width.ceil().min(room + 4.0);
-        p.label.setFrameSize(NSSize::new(wide, label.height));
-        put(self, &p.label, TEXT - 2.0, middle(label.height));
-        put(self, &p.tag, TEXT + wide - 4.0 + 6.0, middle(DOT));
+        let high = p.label.intrinsicContentSize().height;
+        let wide = p.wide.get().min(room);
+        let pad = paint::TEXT_PADDING;
+        p.label.setFrameSize(NSSize::new(wide + 2.0 * pad, high));
+        put(self, &p.label, TEXT - pad, middle(high));
+        put(self, &p.tag, TEXT + wide + 6.0, middle(DOT));
         put(self, &p.alert, row.width - EDGE - DOT, middle(DOT));
     }
 }

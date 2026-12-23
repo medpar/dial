@@ -5,6 +5,7 @@ use crate::ui::style::*;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::Message;
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use std::cell::{Cell, RefCell};
@@ -53,10 +54,15 @@ fn make_color(c: Color) -> Retained<NSColor> {
             });
         }
     };
-    if c.alpha == 1.0 {
+    let system = !matches!(c.base, Base::Primary | Base::Secondary | Base::Tertiary);
+    if c.alpha == 1.0 && !system {
         return named;
     }
-    dynamic(move |a| faded(a, &named, c.alpha))
+    // System colors are brighter on blurred backgrounds, unless told not to be.
+    dynamic(move |a| {
+        let plain = system.then(|| plain(a)).flatten();
+        faded(plain.as_deref().unwrap_or(a), &named, c.alpha)
+    })
 }
 
 fn srgb(r: f64, g: f64, b: f64, a: f64) -> Retained<NSColor> {
@@ -67,6 +73,12 @@ fn is_dark(a: &NSAppearance) -> bool {
     let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
     let best = a.bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]));
     best.is_some_and(|n| *n == *dark)
+}
+
+/// The appearance without what blurred backgrounds change about it.
+fn plain(a: &NSAppearance) -> Option<Retained<NSAppearance>> {
+    let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    NSAppearance::appearanceNamed(if is_dark(a) { dark } else { light })
 }
 
 /// `c` as it looks under `a`, with its opacity scaled.
@@ -144,6 +156,19 @@ pub fn symbol(name: &str, size: f64, w: Weight) -> Option<Retained<NSImage>> {
             })
             .clone()
     })
+}
+
+/// The same with room on its right, for buttons that keep their title close.
+pub fn spaced(image: &NSImage, room: f64) -> Retained<NSImage> {
+    let (s, inner) = (image.size(), image.retain());
+    let block = RcBlock::new(move |_: NSRect| {
+        inner.drawInRect(NSRect::new(NSPoint::ZERO, s));
+        true.into()
+    });
+    let size = NSSize::new(s.width + room, s.height);
+    let out = NSImage::imageWithSize_flipped_drawingHandler(size, false, &block);
+    out.setTemplate(true);
+    out
 }
 
 type Attributes = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;

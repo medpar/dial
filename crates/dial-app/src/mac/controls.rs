@@ -187,7 +187,7 @@ impl Control {
                 }
                 if let Some(s) = b.symbol {
                     let image = paint::symbol(s, font.size, Weight::Regular);
-                    v.setImage(image.as_deref());
+                    v.setImage(image.map(|i| paint::spaced(&i, 6.0)).as_deref());
                     v.setImagePosition(NSCellImagePosition::ImageLeading);
                 }
                 v.setEnabled(b.enabled);
@@ -327,7 +327,8 @@ pub fn size_key(k: &Kind) -> Option<String> {
             b.small,
             b.menu.is_some()
         ),
-        Kind::Popup(p) => format!("p|{:?}|{}|{}", chosen(p), p.small, p.quiet),
+        Kind::Popup(p) if p.quiet => format!("q|{:?}|{}", chosen(p), p.small),
+        Kind::Popup(p) => format!("p|{:?}|{}", p.items, p.small),
         Kind::Segments(s) => format!("s|{:?}|{}", s.items, s.small),
         Kind::Switch(_) => "w".into(),
         Kind::Field(f) => format!("f|{:?}|{}", f.look, f.secret),
@@ -343,9 +344,9 @@ fn chosen(p: &Popup) -> Option<&String> {
 
 pub fn natural_size(k: &Kind) -> Size {
     let only;
-    // As wide as what it shows, not as its longest choice.
+    // In a form, as wide as what it shows and not as its longest choice.
     let k = match k {
-        Kind::Popup(p) => {
+        Kind::Popup(p) if p.quiet => {
             only = Kind::Popup(Popup {
                 items: vec![chosen(p).cloned()],
                 selected: Some(0),
@@ -374,7 +375,33 @@ pub fn natural_size(k: &Kind) -> Size {
             };
             size(d, d)
         }
+        Kind::Switch(_) => {
+            let around = switch_margin(s.width);
+            size(s.width - 2.0 * around.w, s.height - 2.0 * around.h)
+        }
         _ => size(s.width.max(0.0).ceil(), s.height.max(0.0)),
+    }
+}
+
+/// Newer switches leave room around what they draw, for their glow.
+fn switch_margin(width: f64) -> Size {
+    if width > 40.0 {
+        size(9.0, 4.0)
+    } else {
+        size(0.0, 0.0)
+    }
+}
+
+impl Control {
+    /// Puts what the control shows at `r`.
+    pub fn place(&self, r: NSRect) {
+        let v = self.view();
+        let mut f = v.frameForAlignmentRect(r);
+        if let Control::Switch(v, _) = self {
+            let around = switch_margin(v.intrinsicContentSize().width);
+            f = NSInsetRect(f, -around.w, -around.h);
+        }
+        v.setFrame(f);
     }
 }
 

@@ -1,0 +1,100 @@
+import AppKit
+import SwiftUI
+
+func hex(_ c: NSColor) -> String {
+    guard let s = c.usingColorSpace(.sRGB) else { return "\(c)" }
+    return String(format: "%02x%02x%02x/%.3f", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded()), s.alphaComponent)
+}
+let colors: [(String, NSColor)] = [
+    ("label", .labelColor), ("secondary", .secondaryLabelColor), ("tertiary", .tertiaryLabelColor), ("quaternary", .quaternaryLabelColor),
+    ("accent", .controlAccentColor), ("orange", .systemOrange), ("red", .systemRed), ("blue", .systemBlue), ("green", .systemGreen),
+    ("selected", .selectedContentBackgroundColor), ("unselected", .unemphasizedSelectedContentBackgroundColor),
+    ("su.primary", NSColor(Color.primary)), ("su.secondary", NSColor(Color.secondary)), ("su.orange", NSColor(Color.orange)), ("su.red", NSColor(Color.red)), ("su.blue", NSColor(Color.blue)), ("su.accent", NSColor(Color.accentColor)),
+]
+for name in [NSAppearance.Name.aqua, .darkAqua, .vibrantLight, .vibrantDark] {
+    print("==", name.rawValue)
+    NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+        for (n, c) in colors { print("  ", n, hex(c)) }
+    }
+}
+
+struct Page: View {
+    @State var a = 1
+    @State var on = true
+    var body: some View {
+        VStack(alignment: .leading) {
+            Form {
+                Section {
+                    Toggle("Toggle", isOn: $on)
+                    LabeledContent("Text", value: "Value")
+                    LabeledContent("Button") { Button("Set Up…") {} }
+                    LabeledContent("Small") { Button("Edit") {}.controlSize(.small) }
+                    Picker("Picker", selection: $a) { Text("Dial only").tag(1); Text("A much longer choice").tag(2) }
+                    LabeledContent { Text("V") } label: { Label("Clock", systemImage: "clock") }
+                    LabeledContent { Text("V") } label: { Label("Bolt", systemImage: "bolt") }
+                    LabeledContent { Text("V") } label: { Label("Chart", systemImage: "chart.line.uptrend.xyaxis") }
+                    LabeledContent { Text("V") } label: { Label("Rack", systemImage: "server.rack") }
+                }
+            }.formStyle(.grouped).frame(height: 460)
+            HStack {
+                Picker("P", selection: $a) { Text("Dial only").tag(1); Text("A much longer choice").tag(2) }.labelsHidden().fixedSize().controlSize(.small)
+                Menu { Button("x") {} } label: { Image(systemName: "ellipsis.circle").font(.system(size: 14)) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                Menu { Button("x") {} } label: { Image(systemName: "ellipsis").font(.system(size: 10, weight: .semibold)).frame(width: 26, height: 26) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26, height: 26)
+                Menu("Connected") { Button("x") {} }.fixedSize()
+                Button { } label: { Label("Add Claude", systemImage: "plus") }.controlSize(.small)
+                Button("Go") {}.buttonStyle(.borderedProminent)
+                TextField("x", text: .constant("abc")).textFieldStyle(.roundedBorder).frame(width: 60)
+                ProgressView().controlSize(.small)
+            }.padding()
+        }.frame(width: 640)
+    }
+}
+func dump(_ v: NSView, _ depth: Int) {
+    var s = String(repeating: "  ", count: depth) + "\(type(of: v)) \(v.frame) intrinsic \(v.intrinsicContentSize)"
+    if let c = v as? NSControl { s += " size \(c.controlSize.rawValue) font \(c.font?.pointSize ?? 0)" }
+    if let b = v as? NSButton {
+        s += " title '\(b.title)' bezel \(b.bezelStyle.rawValue) bordered \(b.isBordered) hover \(b.showsBorderOnlyWhileMouseInside) pos \(b.imagePosition.rawValue) hugs \(b.imageHugsTitle) image \(b.image?.size ?? .zero) tint \(String(describing: b.contentTintColor)) sym \(String(describing: b.symbolConfiguration)) insets \(b.alignmentRectInsets)"
+        if let i = b.image { s += " align \(i.alignmentRect)" }
+    }
+    if let p = v as? NSPopUpButton, let c = p.cell as? NSPopUpButtonCell { s += " pulls \(p.pullsDown) arrow \(c.arrowPosition.rawValue) cell \(type(of: c)) prefersEdge \(p.preferredEdge.rawValue) usesItem \(c.usesItemFromMenu)" }
+    if let i = v as? NSImageView { s += " image \(i.image?.size ?? .zero)" }
+    print(s)
+    for x in v.subviews { dump(x, depth + 1) }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let w = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 640, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+w.contentView = NSHostingView(rootView: Page())
+w.makeKeyAndOrderFront(nil)
+
+// The same popup made by hand, in every way that could give the same look.
+let w2 = NSWindow(contentRect: NSRect(x: 760, y: 100, width: 520, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+let root = NSView()
+w2.contentView = root
+var y = 10.0
+func add(_ v: NSView, _ x: Double) { v.setFrameSize(v.intrinsicContentSize); v.setFrameOrigin(NSPoint(x: x, y: y)); root.addSubview(v) }
+for bezel in [1, 2, 5, 6, 7, 11, 12, 13, 14, 15] as [UInt] {
+    for (i, mode) in [0, 1, 2].enumerated() {
+        let p = NSPopUpButton(frame: .zero, pullsDown: false)
+        p.addItems(withTitles: ["b\(bezel) m\(mode)"])
+        if let b = NSButton.BezelStyle(rawValue: bezel) { p.bezelStyle = b }
+        if mode == 1 { p.isBordered = false }
+        if mode == 2 { p.showsBorderOnlyWhileMouseInside = true }
+        add(p, 10 + Double(i) * 120)
+    }
+    let s = NSSwitch(); s.controlSize = [.mini, .small, .regular][Int(bezel) % 3]; add(s, 390)
+    y += 34
+}
+w2.makeKeyAndOrderFront(nil)
+app.activate(ignoringOtherApps: true)
+DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+    dump(w.contentView!, 0)
+    print("-- by hand")
+    dump(root, 0)
+    fflush(stdout)
+    let t = Process(); t.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); t.arguments = ["-x", "-m", CommandLine.arguments[1]]
+    try? t.run(); t.waitUntilExit()
+    exit(0)
+}
+app.run()

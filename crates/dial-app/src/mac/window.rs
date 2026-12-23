@@ -67,8 +67,18 @@ impl MainWindow {
 
         let split = NSSplitViewController::new(mtm);
         let side = NSSplitViewItem::sidebarWithViewController(&controller(&sidebar.view, mtm));
-        side.setMinimumThickness(210.0);
-        side.setMaximumThickness(300.0);
+        // From macOS 26 on the sidebar floats, with room around it.
+        let around = if NSProcessInfo::processInfo()
+            .operatingSystemVersion()
+            .majorVersion
+            >= 26
+        {
+            8.0
+        } else {
+            0.0
+        };
+        side.setMinimumThickness(210.0 + around);
+        side.setMaximumThickness(300.0 + around);
         let main = NSSplitViewItem::splitViewItemWithViewController(&controller(&detail.view, mtm));
         main.setMinimumThickness(460.0);
         split.addSplitViewItem(&side);
@@ -92,7 +102,9 @@ impl MainWindow {
         window.setMinSize(NSSize::new(720.0, 480.0));
         window.setContentViewController(Some(&split));
         window.setContentSize(size);
-        split.splitView().setPosition_ofDividerAtIndex(230.0, 0);
+        split
+            .splitView()
+            .setPosition_ofDividerAtIndex(230.0 + around, 0);
         window.setDelegate(Some(delegate));
         window.center();
         window.setFrameAutosaveName(&NSString::from_str("DialWindowV2"));
