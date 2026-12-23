@@ -357,6 +357,11 @@ impl Screen for AddAccount {
             )),
             ProviderKind::Claude => {}
         }
+        let height = if self.kind == ProviderKind::Claude {
+            120.0
+        } else {
+            150.0
+        };
         let note = "Your browser opens to sign in. Make sure it's signed in to the account you want to add.";
         let start = with!(me => move || {
             (me.close)();
@@ -368,7 +373,7 @@ impl Screen for AddAccount {
             Align::Start,
             vec![
                 heading(format!("Add {} Account", self.kind.title())).pad(20.0, 20.0, 0.0, 20.0),
-                form_page(vec![section(rows).note(note)]),
+                form_page(vec![section(rows).note(note)], Some(height)),
                 buttons(
                     empty(),
                     vec![
@@ -479,7 +484,15 @@ impl Screen for EditLabel {
                 "Optional",
                 typed(&self.ui, &self.note),
             ),
-            labeled(text("Color"), self.colors()),
+            // Half a point lower than other rows, and as much taller.
+            labeled(
+                text("Color"),
+                self.colors().pad(1.0, 0.0, 0.0, 0.0).framed(
+                    FrameSpec::default(),
+                    Align::Start,
+                    Align::Start,
+                ),
+            ),
         ];
         let save = button("Save", with!(me => move || me.save()))
             .on_return()
@@ -488,7 +501,7 @@ impl Screen for EditLabel {
             0.0,
             Align::Start,
             vec![
-                form_page(vec![section(rows)]),
+                form_page(vec![section(rows)], None),
                 buttons(empty(), vec![cancel(&self.close), save]).pad(0.0, 20.0, 16.0, 20.0),
             ],
         )
@@ -619,19 +632,22 @@ impl Screen for AddServer {
             Align::Start,
             vec![
                 head.pad(20.0, 20.0, 0.0, 20.0),
-                form_page(vec![
-                    section(vec![
-                        input("Name", &self.name, "vps"),
-                        input("SSH host", &self.ssh, "user@host"),
-                    ]),
-                    section(sync).titled("Sync"),
-                    section(vec![input(
-                        "dial on the server",
-                        &self.dial_path,
-                        "~/.local/bin/dial",
-                    )])
-                    .note("Only needed if dial lives somewhere unusual."),
-                ]),
+                form_page(
+                    vec![
+                        section(vec![
+                            input("Name", &self.name, "vps"),
+                            input("SSH host", &self.ssh, "user@host"),
+                        ]),
+                        section(sync).titled("Sync"),
+                        section(vec![input(
+                            "dial on the server",
+                            &self.dial_path,
+                            "~/.local/bin/dial",
+                        )])
+                        .note("Only needed if dial lives somewhere unusual."),
+                    ],
+                    Some(386.0),
+                ),
                 buttons(
                     empty(),
                     vec![

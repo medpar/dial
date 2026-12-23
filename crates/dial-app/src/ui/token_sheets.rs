@@ -221,13 +221,15 @@ impl Screen for PlanSheet {
             .prominent()
             .on_return()
             .enabled(valid);
+        let days = [&self.has_since, &self.has_until].map(|c| f64::from(u8::from(c.get())));
+        let height = 230.0 + 38.0 * days.iter().sum::<f64>();
         let head = vec![heading("Subscription"), text(&self.label).color(SECONDARY)];
         column(
             16.0,
             Align::Start,
             vec![
                 column(3.0, Align::Start, head),
-                form_page(vec![section(self.rows(presets))]),
+                form_of_height(vec![section(self.rows(presets))], height),
                 small_note("A plan without a start date counts from your first use of the account. Saving a plan with a start date after the current one keeps both, so price changes stay in the history."),
                 buttons(menu_button("More", more), vec![cancel(&self.close), save]),
             ],

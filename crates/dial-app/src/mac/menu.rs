@@ -68,11 +68,19 @@ define_class!(
                 let f = self.ivars().borrow();
                 (f.keep, f.items.clone())
             };
-            while menu.numberOfItems() > keep {
-                menu.removeItemAtIndex(keep);
-            }
+            // The new ones come first: whatever enters an empty menu of a
+            // toolbar button is taken for its title and hidden.
+            let old = menu.numberOfItems() - keep;
             if let Some(items) = items {
                 fill(menu, items(), self.mtm());
+            }
+            for _ in 0..old {
+                menu.removeItemAtIndex(keep);
+            }
+            if keep < menu.numberOfItems() {
+                if let Some(first) = menu.itemAtIndex(keep) {
+                    first.setHidden(false);
+                }
             }
         }
     }
@@ -117,7 +125,7 @@ fn entry(title: &str, action: Option<Action>, mtm: MainThreadMarker) -> Retained
     it
 }
 
-fn fill(menu: &NSMenu, items: Vec<MenuItem>, mtm: MainThreadMarker) {
+pub fn fill(menu: &NSMenu, items: Vec<MenuItem>, mtm: MainThreadMarker) {
     for it in items {
         let made = match it {
             MenuItem::Separator => NSMenuItem::separatorItem(mtm),
@@ -158,7 +166,7 @@ pub fn build(items: Vec<MenuItem>, mtm: MainThreadMarker) -> Retained<NSMenu> {
 
 /// Opens a menu below `view`.
 pub fn drop_down(items: Vec<MenuItem>, view: &NSView) {
-    let below = view.bounds().size.height + 4.0;
+    let below = view.bounds().size.height / 2.0 + 17.0;
     build(items, view.mtm()).popUpMenuPositioningItem_atLocation_inView(
         None,
         NSPoint::new(0.0, below),

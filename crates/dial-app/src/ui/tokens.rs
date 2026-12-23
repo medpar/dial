@@ -778,7 +778,7 @@ impl TokensPage {
                 )
                 .small()
             } else {
-                text(remote_state(r)).font(SMALL).color(SECONDARY)
+                lowered(text(remote_state(r)).font(SMALL).color(SECONDARY), 1.0)
             };
             detailed(icon_label("server.rack", &r.name), remote_detail(r), state)
         }));
@@ -817,7 +817,7 @@ impl TokensPage {
             out.push(detailed(
                 icon_label("doc.text", &im.file),
                 import_detail(im),
-                row(8.0, Align::Center, vec![spent, drop]),
+                lowered(row(8.0, Align::Center, vec![spent, drop]), 1.0),
             ));
         }
         out.push(detailed(
@@ -1149,16 +1149,19 @@ fn mix(s: &Slice) -> Vec<El> {
         let label = vec![swatch(color), column(1.0, Align::Start, words)];
         labeled(
             row(8.0, Align::Center, label),
-            row(
-                10.0,
-                Align::Center,
-                vec![
-                    value(f::tokens(n)),
-                    text(share)
-                        .font(SMALL.digits())
-                        .color(SECONDARY)
-                        .min_width(34.0, Align::End),
-                ],
+            lowered(
+                row(
+                    10.0,
+                    Align::Center,
+                    vec![
+                        value(f::tokens(n)),
+                        text(share)
+                            .font(SMALL.digits())
+                            .color(SECONDARY)
+                            .min_width(34.0, Align::End),
+                    ],
+                ),
+                1.0,
             ),
         )
     }));

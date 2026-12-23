@@ -362,9 +362,7 @@ impl Host {
                     if let Some(i) = v.image() {
                         let (all, core) = (i.size(), paint::symbol_core(&i));
                         f.origin.x -= core.x;
-                        f.origin.y -= core.y;
                         f.size.width += all.width - core.w;
-                        f.size.height += all.height - core.h;
                     }
                     v.setFrame(f);
                 }

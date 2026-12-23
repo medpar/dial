@@ -92,11 +92,31 @@ pub fn form(sections: Vec<Section>) -> El {
     column(0.0, Align::Start, out).pad_all(MARGIN)
 }
 
-/// The same on a sheet, where it has a background of its own.
-pub fn form_page(sections: Vec<Section>) -> El {
-    form(sections)
-        .wide(Align::Start)
-        .background(WINDOW_BACKGROUND, 0.0)
+/// The same on a sheet, where it has a background and maybe a height of its
+/// own.
+pub fn form_page(sections: Vec<Section>, height: Option<f64>) -> El {
+    let form = match height {
+        Some(h) => form_of_height(sections, h),
+        None => form(sections).wide(Align::Start),
+    };
+    form.background(WINDOW_BACKGROUND, 0.0)
+}
+
+/// The sections at a height that doesn't follow from them.
+pub fn form_of_height(sections: Vec<Section>, height: f64) -> El {
+    let spec = FrameSpec {
+        h: Some(height),
+        max_w: Some(f64::INFINITY),
+        ..FrameSpec::default()
+    };
+    form(sections).framed(spec, Align::Start, Align::Start)
+}
+
+/// Shows a control `by` points lower than its row would.
+pub fn lowered(el: El, by: f64) -> El {
+    // The frame hides the padding from the row.
+    el.pad(by, 0.0, -by, 0.0)
+        .framed(FrameSpec::default(), Align::Start, Align::Start)
 }
 
 /// One box with a line between its rows.
@@ -202,13 +222,13 @@ fn quiet_popup(el: El) -> El {
     let Kind::Popup(p) = &el.kind else { return el };
     let chosen = p.selected.and_then(|i| p.items.get(i)?.clone());
     let color = if p.enabled { PRIMARY } else { TERTIARY };
-    let badge = symbol("chevron.up.chevron.down", 10.0)
+    let badge = symbol("chevron.up.chevron.down", 10.5)
         .weight(Weight::Semibold)
         .color(color)
         .frame(20.0, 20.0)
         .background(ink(0.09), 10.0)
         // The badge is taller than what counts for the row.
-        .pad(-1.0, 0.0, -1.0, 3.5);
+        .pad(-1.25, 0.0, -1.25, 3.5);
     let look = row(
         12.0,
         Align::Center,

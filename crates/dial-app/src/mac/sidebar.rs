@@ -459,7 +459,8 @@ impl SideCell {
             icon = *color;
             p.icon.set(&Symbol {
                 name: name.to_string(),
-                size: 14.0,
+                // Pages have smaller symbols than accounts.
+                size: if *color == PRIMARY { 13.0 } else { 14.0 },
                 weight: Weight::Regular,
                 color: *color,
                 spin: false,
@@ -471,7 +472,7 @@ impl SideCell {
         p.label.setStringValue(&NSString::from_str(&r.title));
         p.label.setFont(Some(&paint::font(BODY)));
         p.wide
-            .set(paint::styled(&r.title, BODY, PRIMARY).size().width.ceil());
+            .set(paint::styled(&r.title, BODY, PRIMARY).size().width);
         p.ink
             .set((icon, if r.dimmed { SECONDARY } else { PRIMARY }));
         self.tint();

@@ -40,6 +40,7 @@ launch() { # env assignments…
   sleep "${WAIT:-6}"
 }
 quit() {
+  echo "$(ps -o rss= -p "$pid") KB" >>"$out/memory.txt"
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
   if [ "$(uname)" = Darwin ]; then defaults delete io.github.medpar.dial.shots 2>/dev/null; fi
@@ -92,15 +93,7 @@ for mode in light dark; do
   menu 'set size of window 1 to {900, 980}'
   shot "$mode-tokens-1" 2
   for n in 2 3 4 5; do
-    swift - 2>/dev/null <<'SWIFT' || true
-import CoreGraphics
-import Foundation
-CGWarpMouseCursorPosition(CGPoint(x: 600, y: 500))
-for _ in 0..<9 {
-    CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -100, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
-    usleep(30_000)
-}
-SWIFT
+    tap 600 500 wheel
     shot "$mode-tokens-$n" 1
   done
   quit
@@ -108,7 +101,7 @@ done
 dark false
 
 launch DIAL_OPEN_ON_LAUNCH=1
-key n; shot sheet-task 3
+key n; shot sheet-task 5
 quit
 
 # Sheets, through the toolbar's Add menu.
@@ -123,6 +116,7 @@ tap 920 158; shot page-menu 1.5; code 53; sleep 1
 tap 153 180 right; shot sidebar-menu 1.5; code 53; sleep 1
 tap 920 158; sleep 1; keys 'keystroke "Edit"'; sleep 0.5; code 36; shot sheet-edit 2; code 53; sleep 1
 add Codex; shot sheet-account; code 53; sleep 1
+add Claude; shot sheet-account-2; code 36; shot sheet-task-2 3; code 53; sleep 1
 key ","; sleep 1
 for n in 2 3; do
   menu "click button $n of toolbar 1 of window 1"; shot "settings-$n" 1.5
@@ -154,10 +148,25 @@ add Serv; shot dark-sheet-server; code 53; sleep 1
 quit
 dark false
 
-WAIT=8 launch DIAL_OPEN_MANAGER=tokens
-menu 'set position of window 1 to {60, 30}'
-menu 'set size of window 1 to {900, 980}'
+tokens() {
+  WAIT=8 launch DIAL_OPEN_MANAGER=tokens
+  menu 'set position of window 1 to {60, 30}'
+  menu 'set size of window 1 to {900, 980}'
+}
+wheel() { for _ in $(seq "$1"); do tap 600 500 wheel; sleep 1; done; }
+pick() { sleep 1; keys "keystroke \"$1\""; sleep 0.5; code 36; sleep 1; } # from an open menu
+
+tokens
 tap 780 360 move; shot tokens-tip-1 1
+tap 600 700 move; shot tokens-tip-2 1
+wheel 2; tap 909 302; shot sheet-plan 2; code 53; sleep 1
+wheel 2; tap 893 557; shot sheet-connect 2; code 53
+quit
+
+tokens
+tap 710 768; pick "By acc"; shot tokens-by-account
+wheel 1; tap 400 220 right; shot tokens-row-menu 1.5
+pick "Ren"; shot sheet-rename
 quit
 
 ls "$out"

@@ -1,7 +1,7 @@
 //! The Dial window: a split view with a toolbar, sheets and a toast.
 
 use super::host::{animate, Host, Sizing};
-use super::menu::{Filler, Target};
+use super::menu::{self, Filler, Target};
 use super::sidebar::Sidebar;
 use crate::store::Store;
 use crate::ui::screen::Screen;
@@ -306,6 +306,18 @@ define_class!(
             self.item_for(&id.to_string())
         }
 
+        /// Items don't gray out behind a sheet.
+        #[unsafe(method(toolbarWillAddItem:))]
+        fn will_add(&self, n: &NSNotification) {
+            let item = n
+                .userInfo()
+                .and_then(|i| i.objectForKey(&NSString::from_str("item")))
+                .and_then(|i| i.downcast::<NSToolbarItem>().ok());
+            if let Some(i) = item {
+                i.setAutovalidates(false);
+            }
+        }
+
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn defaults(&self, _t: &NSToolbar) -> Retained<NSArray<NSToolbarItemIdentifier>> {
             items()
@@ -348,7 +360,12 @@ impl Tools {
         let refresh = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), &s(REFRESH));
         refresh.setLabel(&s("Refresh Usage"));
         refresh.setToolTip(Some(&s("Refresh usage")));
-        refresh.setImage(image("arrow.clockwise", "Refresh Usage").as_deref());
+        let arrow = image("arrow.clockwise", "Refresh Usage");
+        if let Some(i) = &arrow {
+            // Center the whole symbol, not only the part it aligns by.
+            i.setAlignmentRect(NSRect::new(NSPoint::ZERO, i.size()));
+        }
+        refresh.setImage(arrow.as_deref());
         refresh.setBordered(true);
         refresh.setAutovalidates(false);
         let target = Target::new(mtm);
@@ -369,12 +386,10 @@ impl Tools {
         add.setToolTip(Some(&s("Add an account or server")));
         add.setImage(image("plus", "Add").as_deref());
         add.setShowsIndicator(true);
+        add.setAutovalidates(false);
         let menu = NSMenu::new(mtm);
-        // Newer systems take the first item for the button's title.
-        let title = NSMenuItem::new(mtm);
-        title.setHidden(true);
-        menu.addItem(&title);
-        let filler = Filler::new(1, mtm);
+        menu::fill(&menu, ui.add_menu(), mtm);
+        let filler = Filler::new(0, mtm);
         let w = Rc::downgrade(ui);
         filler.set(Rc::new(move || {
             w.upgrade().map_or(vec![], |w| w.add_menu())

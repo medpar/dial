@@ -5,7 +5,7 @@ use super::paint;
 use super::views::LinkButton;
 use crate::rt;
 use crate::ui::el::*;
-use crate::ui::style::{size, Size, Weight, BODY, LINK, SMALL};
+use crate::ui::style::{size, Size, Weight, BODY, LINK, SMALL, WHITE};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -183,8 +183,13 @@ impl Control {
                     ButtonLook::Prominent => {
                         let tint = b.tint.map(paint::color);
                         v.setBezelColor(Some(&tint.unwrap_or_else(NSColor::controlAccentColor)));
-                        // AppKit picks the ink, also for windows in the back.
-                        v.setTitle(&text(&b.title));
+                        if b.enabled {
+                            // AppKit picks the ink, also for windows in the back.
+                            v.setTitle(&text(&b.title));
+                        } else {
+                            let ink = WHITE.opacity(0.5);
+                            v.setAttributedTitle(&paint::styled(&b.title, font, ink));
+                        }
                     }
                 }
                 if let Some(s) = b.symbol {
@@ -364,7 +369,7 @@ pub fn natural_size(k: &Kind) -> Size {
             let around = switch_margin(s.width);
             size(s.width - 2.0 * around.w, s.height - 2.0 * around.h)
         }
-        _ => size((s.width.max(0.0) * 2.0).ceil() / 2.0, s.height.max(0.0)),
+        _ => size(s.width.max(0.0), s.height.max(0.0)),
     }
 }
 

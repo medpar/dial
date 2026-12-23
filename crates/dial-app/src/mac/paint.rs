@@ -81,6 +81,11 @@ fn blurred(b: Base) -> Option<(u32, u32)> {
         Base::Orange => (0xf58625, 0xff9e33),
         Base::Red => (0xf52f32, 0xff4747),
         Base::Blue => (0x0078f0, 0x0a99ff),
+        Base::Yellow => (0xf5c200, 0xffe014),
+        Base::Green => (0x26bf4d, 0x3bdb63),
+        Base::Teal => (0x00b3bf, 0x2dd7e0),
+        Base::Purple => (0xb72bc9, 0xe647fc),
+        Base::Pink => (0xf5234b, 0xff4169),
         _ => return None,
     })
 }
@@ -200,16 +205,11 @@ pub fn spaced(image: &NSImage, room: f64) -> Retained<NSImage> {
     out
 }
 
-/// The part of a symbol that counts for layout, inside its image, counted
-/// from the top. Badges stick out of it.
+/// The part of a symbol that counts for layout, inside its image. Badges
+/// stick out at the sides.
 pub fn symbol_core(i: &NSImage) -> Rect {
-    let (r, s) = (i.alignmentRect(), i.size());
-    rect(
-        r.origin.x,
-        s.height - r.origin.y - r.size.height,
-        r.size.width,
-        r.size.height,
-    )
+    let r = i.alignmentRect();
+    rect(r.origin.x, 0.0, r.size.width, i.size().height)
 }
 
 type Attributes = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;
@@ -376,7 +376,7 @@ impl Meter {
         // Cells only know whole points.
         let exact = self.field.attributedStringValue().size().width;
         if (w - exact).abs() < 1.5 {
-            w = (exact * 2.0 - 0.01).ceil() / 2.0;
+            w = exact;
         }
         size(w.max(0.0), s.height)
     }
