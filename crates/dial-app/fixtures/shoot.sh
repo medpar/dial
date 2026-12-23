@@ -150,23 +150,35 @@ dark false
 
 tokens() {
   WAIT=8 launch DIAL_OPEN_MANAGER=tokens
+  menu 'set frontmost to true'
   menu 'set position of window 1 to {60, 30}'
   menu 'set size of window 1 to {900, 980}'
+  sleep 1
 }
 wheel() { for _ in $(seq "$1"); do tap 600 500 wheel; sleep 1; done; }
 pick() { sleep 1; keys "keystroke \"$1\""; sleep 0.5; code 36; sleep 1; } # from an open menu
 
 tokens
-tap 780 360 move; shot tokens-tip-1 1
-tap 600 700 move; shot tokens-tip-2 1
-wheel 2; tap 909 302; shot sheet-plan 2; code 53; sleep 1
+tap 600 500 wheel 3; sleep 1
+tap 700 600 move; shot tokens-tip-1 1
+tap 600 500 wheel 6; sleep 1
+tap 700 822 move; shot tokens-tip-2 1
+wheel 1; tap 800 120 move; shot tokens-tip-3 1
+tap 909 302; shot sheet-plan 2; code 53; sleep 1
 wheel 2; tap 893 557; shot sheet-connect 2; code 53
 quit
 
 tokens
-tap 710 768; pick "By acc"; shot tokens-by-account
-wheel 1; tap 400 220 right; shot tokens-row-menu 1.5
-pick "Ren"; shot sheet-rename
+tap 600 500 wheel 3; sleep 1
+tap 847 469; shot tokens-by-menu; pick "By acc"; shot tokens-by-account
+tap 600 500 wheel 6; sleep 1
+quit
+
+# The groups name accounts, which can be renamed from here.
+tokens
+tap 600 500 wheel 9; sleep 1
+tap 400 220 right; shot tokens-row-menu 1.5
+code 53
 quit
 
 ls "$out"

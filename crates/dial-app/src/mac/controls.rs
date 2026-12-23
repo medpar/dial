@@ -1,6 +1,6 @@
 //! Native controls behind buttons, popups, switches and fields.
 
-use super::menu::{Filler, Target};
+use super::menu::{Filler, Target, Top};
 use super::paint;
 use super::views::LinkButton;
 use crate::rt;
@@ -57,7 +57,7 @@ impl Control {
                     NSRect::ZERO,
                     true,
                 );
-                let filler = Filler::new(1, mtm);
+                let filler = Filler::new(Top::Title, mtm);
                 if let Some(m) = v.menu() {
                     filler.attach(&m);
                 }

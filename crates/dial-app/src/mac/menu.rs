@@ -64,38 +64,47 @@ define_class!(
     unsafe impl NSMenuDelegate for Filler {
         #[unsafe(method(menuNeedsUpdate:))]
         fn needs_update(&self, menu: &NSMenu) {
-            let (keep, items) = {
+            let (top, items) = {
                 let f = self.ivars().borrow();
-                (f.keep, f.items.clone())
+                (f.top, f.items.clone())
             };
-            // The new ones come first: whatever enters an empty menu of a
-            // toolbar button is taken for its title and hidden.
-            let old = menu.numberOfItems() - keep;
-            if let Some(items) = items {
-                fill(menu, items(), self.mtm());
-            }
-            for _ in 0..old {
+            let keep = isize::from(top == Top::Title);
+            while menu.numberOfItems() > keep {
                 menu.removeItemAtIndex(keep);
             }
-            if keep < menu.numberOfItems() {
-                if let Some(first) = menu.itemAtIndex(keep) {
-                    first.setHidden(false);
-                }
+            if top == Top::Blank {
+                let blank = NSMenuItem::new(self.mtm());
+                blank.setHidden(true);
+                menu.addItem(&blank);
+            }
+            if let Some(items) = items {
+                fill(menu, items(), self.mtm());
             }
         }
     }
 );
 
+/// What comes before a menu's items.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Top {
+    #[default]
+    Nothing,
+    /// The title of a pull-down button, which stays.
+    Title,
+    /// A hidden item. Toolbar buttons take whatever enters their empty menu
+    /// first for a title and never show it.
+    Blank,
+}
+
 #[derive(Default)]
 pub struct Filling {
-    /// Items at the top that stay, such as a pull-down's title.
-    keep: isize,
+    top: Top,
     items: Option<MenuFn>,
 }
 
 impl Filler {
-    pub fn new(keep: isize, mtm: MainThreadMarker) -> Retained<Filler> {
-        let this = Filler::alloc(mtm).set_ivars(RefCell::new(Filling { keep, items: None }));
+    pub fn new(top: Top, mtm: MainThreadMarker) -> Retained<Filler> {
+        let this = Filler::alloc(mtm).set_ivars(RefCell::new(Filling { top, items: None }));
         unsafe { msg_send![super(this), init] }
     }
 
@@ -125,7 +134,7 @@ fn entry(title: &str, action: Option<Action>, mtm: MainThreadMarker) -> Retained
     it
 }
 
-pub fn fill(menu: &NSMenu, items: Vec<MenuItem>, mtm: MainThreadMarker) {
+fn fill(menu: &NSMenu, items: Vec<MenuItem>, mtm: MainThreadMarker) {
     for it in items {
         let made = match it {
             MenuItem::Separator => NSMenuItem::separatorItem(mtm),

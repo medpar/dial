@@ -1,7 +1,7 @@
 //! The Dial window: a split view with a toolbar, sheets and a toast.
 
 use super::host::{animate, Host, Sizing};
-use super::menu::{self, Filler, Target};
+use super::menu::{Filler, Target, Top};
 use super::sidebar::Sidebar;
 use crate::store::Store;
 use crate::ui::screen::Screen;
@@ -388,8 +388,7 @@ impl Tools {
         add.setShowsIndicator(true);
         add.setAutovalidates(false);
         let menu = NSMenu::new(mtm);
-        menu::fill(&menu, ui.add_menu(), mtm);
-        let filler = Filler::new(0, mtm);
+        let filler = Filler::new(Top::Blank, mtm);
         let w = Rc::downgrade(ui);
         filler.set(Rc::new(move || {
             w.upgrade().map_or(vec![], |w| w.add_menu())

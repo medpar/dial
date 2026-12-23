@@ -1,6 +1,6 @@
 //! The window's source list.
 
-use super::menu::Filler;
+use super::menu::{Filler, Top};
 use super::paint;
 use super::views::{plain_label, BoxView, Glyph};
 use crate::store::Section;
@@ -78,7 +78,7 @@ impl Sidebar {
         }
 
         let menu = NSMenu::new(mtm);
-        let filler = Filler::new(0, mtm);
+        let filler = Filler::new(Top::Nothing, mtm);
         let (t, l, w) = (table.clone(), list.clone(), window.clone());
         filler.set(Rc::new(move || {
             let line = l.line(t.clickedRow());

@@ -557,6 +557,13 @@ define_class!(
         fn flipped(&self) -> bool {
             true
         }
+
+        #[unsafe(method_id(hitTest:))]
+        fn hit(&self, p: NSPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: p] };
+            let me: &NSView = self;
+            hit.filter(|v| !std::ptr::eq(&**v, me))
+        }
     }
 );
 

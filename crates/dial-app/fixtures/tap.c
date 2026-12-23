@@ -1,4 +1,4 @@
-// Clicks or scrolls at a place on the screen:  tap <x> <y> [right|move|wheel]
+// Clicks or scrolls at a place on the screen:  tap <x> <y> [right|move|wheel [hundreds of points]]
 //   clang -framework ApplicationServices tap.c -o tap
 #include <ApplicationServices/ApplicationServices.h>
 #include <string.h>
@@ -20,7 +20,8 @@ int main(int argc, char **argv) {
   post(kCGEventMouseMoved, at, button);
   if (!strcmp(how, "move")) return 0;
   if (!strcmp(how, "wheel")) {
-    for (int i = 0; i < 9; i++) {
+    int n = argc > 4 ? atoi(argv[4]) : 9;
+    for (int i = 0; i < n; i++) {
       CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -100);
       CGEventPost(kCGHIDEventTap, e);
       CFRelease(e);

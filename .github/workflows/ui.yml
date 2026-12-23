@@ -9,37 +9,38 @@ concurrency:
   group: ui-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[both]') }}
   cancel-in-progress: true
 jobs:
-  rust:
-    runs-on: macos-latest
+  # The Rust app, and the released one it replaces for comparison.
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-14]
+        app: [rust, old]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
+        if: matrix.app == 'rust'
         with:
           path: |
             ~/.cargo/registry
             target
-          key: ui-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: ui-${{ hashFiles('Cargo.lock') }}-
-      - run: cargo build -p dial-app
-      - run: cargo test -p dial-app
+          key: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-
+      - name: Get the app
+        run: |
+          if [ ${{ matrix.app }} = rust ]; then
+            cargo build -p dial-app && cargo test -p dial-app && cp target/debug/dial-app $RUNNER_TEMP/Dial
+          else
+            curl -fsSL https://github.com/medpar/dial/releases/download/v1.2.3/Dial-macos.zip -o $RUNNER_TEMP/z.zip
+            ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial
+            if [ ${{ matrix.os }} = macos-latest ]; then (cd macos && swift build -c release && vtool -show-build $(swift build -c release --show-bin-path)/Dial); fi
+          fi
+          vtool -show-build $RUNNER_TEMP/Dial; sw_vers
       - run: crates/dial-app/fixtures/retina.sh shots
-      - run: crates/dial-app/fixtures/shoot.sh target/debug/dial-app shots
+      - run: crates/dial-app/fixtures/shoot.sh $RUNNER_TEMP/Dial shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-rust
-          path: shots
-  # The app as it was in Swift, for comparison.
-  swift:
-    if: contains(github.event.head_commit.message, '[both]')
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: cd macos && swift build -c release
-      - run: crates/dial-app/fixtures/retina.sh shots
-      - run: crates/dial-app/fixtures/shoot.sh "$(cd macos && swift build -c release --show-bin-path)/Dial" shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots-swift
+          name: shots-${{ matrix.app }}-${{ matrix.os }}
           path: shots
