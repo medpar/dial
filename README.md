@@ -13,6 +13,13 @@
   <img src="docs/assets/menubar.png" width="424" alt="Dial menu bar popover">
 </p>
 
+## What's new in v2.0
+
+- **Rewritten in Rust,** the `dial` command and the Mac app. Both look and work as before, and read the same accounts, settings and token history, so there is nothing to migrate.
+- **Smaller downloads:** the command is about half the size.
+- **Intel Macs** run the app natively: `Dial.app` is now a universal binary.
+- **Sign-in progress shows again:** adding or renewing an account opens its sheet with the link, the code and a Cancel button. In v1.2.3 that sheet never appeared.
+
 ## What's new in v1.2
 
 - **Tokens & Cost dashboard** in the Dial window: every token you have spent with Claude, Codex, Antigravity and Gemini CLI, back to the oldest log on disk. It shows a live counter (last hour, last 5 hours, today), totals with deltas, a stacked chart over time, breakdowns by provider, model, account, app, machine and project, the input/cache/output mix with what caching saved, a one-year calendar, an hour-of-week heatmap, top sessions and insights.
@@ -37,7 +44,7 @@ Dial v1.0 is a ground-up rebuild focused on **reliability, zero-terminal UX, and
 - **Native macOS UI (Menu Bar + Manager Window):**
   - Spacious **424 pt menu bar popover** (`⌥⌘D`) with native provider tabs (`Claude`, `Codex`, `Antigravity`), comfortable card and **compact list** modes for large account lists, instant search (`⌘F`), full keyboard navigation (`↑`/`↓`/`↩`/`⌘↩`/`⌘1–3`/`⌘R`), and unmistakable **Active CLI**, **Desktop window**, and **Health** indicators.
   - Full native **Management Window** (`NavigationSplitView`, `⌘,`) for Accounts (search, filter, sort, pin, color tags, notes, manual cooldowns, inspector), **Desktop Windows**, **Remotes (VPS)** (per-host account matrix, auto-discovered `~/.ssh/config` hosts, one-click remote install/update), **Health & Activity**, and **Settings**.
-  - **Zero Terminal required for setup:** adding accounts, renewing expired logins, Claude Desktop sign-in, seeding VPS accounts, and installing Dial on a VPS all run inside native SwiftUI sheets with clickable browser links, copyable device codes, live progress, and clean cancellation. (Terminal only opens when you explicitly launch an isolated CLI session, using your preferred terminal: Terminal, iTerm2, Ghostty, Warp, Kitty, or WezTerm.)
+  - **Zero Terminal required for setup:** adding accounts, renewing expired logins, Claude Desktop sign-in, seeding VPS accounts, and installing Dial on a VPS all run inside native sheets with clickable browser links, copyable device codes, live progress, and clean cancellation. (Terminal only opens when you explicitly launch an isolated CLI session, using your preferred terminal: Terminal, iTerm2, Ghostty, Warp, Kitty, or WezTerm.)
 - **Google Antigravity support (`agy` CLI + Antigravity App / IDE):**
   - Full support for Antigravity's unified and legacy session slots (`gemini / antigravity-unified` + `~/.gemini/antigravity-unified-session`, and `gemini / antigravity`), plus Linux Secret Service and headless file fallback.
   - Live quota (5-hour and weekly for Gemini and Claude/GPT model groups) via the official unmodified `agy usage --json` CLI — no custom Google HTTP endpoints.
@@ -65,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/medpar/dial/main/scripts/install.sh
 - **macOS (14+):** installs `Dial.app` into `/Applications`, cleans up any legacy v0.3.x Dock launchers, and symlinks `dial` into `~/.local/bin`.
 - **Linux:** installs `dial` into `~/.local/bin` and sets up a 3-hourly `dial keepalive` cron entry.
 
-To build from source (Go 1.25+ and Swift 5.10+):
+To build from source (Rust 1.85+ and Xcode's command line tools):
 
 ```bash
 git clone https://github.com/medpar/dial && cd dial
@@ -157,7 +164,7 @@ Most commands accept `--json`. Long-running commands (`add`, `login`, `desktop a
 
 ## Architecture & Security
 
-- **Tiny footprint:** static Go CLI (one dependency, `klauspost/compress`, for Codex's zstd logs) + native SwiftUI/AppKit macOS app. No Electron, no resident background daemon, no telemetry. The token dashboard only reaches the network for your own servers (SSH), the provider APIs you connect, and the ECB's public exchange-rate feed when costs are shown in euros. The popover and manager window release their SwiftUI view trees when closed.
+- **Tiny footprint:** a single Rust binary for the command (static on Linux) + a native AppKit macOS app, also in Rust. No Electron or web views, no resident background daemon, no telemetry. The token dashboard only reaches the network for your own servers (SSH), the provider APIs you connect, and the ECB's public exchange-rate feed when costs are shown in euros. The popover and manager window release their views when closed.
 - **Single source of truth:** all vault, token-refresh, switching, and remote logic lives in `dial` under `~/.dial` (dirs `0700`, files `0600`, serialized via `flock`).
 - **Keychain safety:** reads and writes macOS Keychain via `/usr/bin/security` (stdin `-i`, in-place `-U`, byte-for-byte read-back verification) so Claude Code and `agy` keep their ACLs without extra prompts.
 

@@ -1,0 +1,35 @@
+[package]
+name = "dial-app"
+description = "Dial for macOS: menu bar popover and manager window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "dial_app"
+path = "src/lib.rs"
+
+# Bundled as Dial.app/Contents/MacOS/Dial. The binary itself can't be called
+# "Dial": on a case-insensitive disk it would overwrite the `dial` CLI.
+[[bin]]
+name = "dial-app"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
+objc2-security = "0.3"
+objc2-uniform-type-identifiers = "0.3"

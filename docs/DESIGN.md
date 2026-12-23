@@ -1,13 +1,13 @@
-# Dial v1.0 Design Notes
+# Dial Design Notes
 
 ## Architecture
 
 ```text
-Dial.app (Swift 5.10+, SwiftUI + AppKit, macOS 14+)     ~25–30 MB idle
+Dial.app (Rust, AppKit through objc2, macOS 14+)        crates/dial-app
    │  shells out to `dial … --json` / `--stream-json` (NDJSON)
    │  watches auth files (kqueue) + Keychain mtime (SecItemCopyMatching)
    ▼
-dial (Go 1.25+, stdlib only)                            single static binary
+dial (Rust)                                             crates/dial, one binary
    ├── vault        ~/.dial/profiles/<provider>/<id> (0700/0600)
    ├── claude       keychain / .credentials.json, ~/.claude.json, OAuth refresh, /api/oauth/usage
    ├── codex        $CODEX_HOME/auth.json, OAuth refresh, wham/usage
@@ -18,13 +18,27 @@ dial (Go 1.25+, stdlib only)                            single static binary
    └── core         import, sync-back, identity, CAS refresh, usage cache, keep-alive, 5-day prune, follow
 ```
 
+### The app
+
+`crates/dial-app` keeps everything that isn't AppKit apart, so it compiles and is tested on Linux too:
+
+- **Core:** the store, the client that runs `dial`, and the token dashboard's filtering and grouping. Everything lives on the main thread; futures wait for processes and timers (`rt.rs`).
+- **`ui/`:** each screen is a function from state to a tree of elements (`el.rs`). `layout.rs` places them the way SwiftUI would: a parent proposes a size, the child picks one, the parent places it.
+- **`mac/`:** turns the placed elements into views and reuses them by identity between drawings. Controls, menus, the sidebar, toolbars, sheets and the Settings tabs are AppKit's own.
+
+`crates/dial-app/fixtures` photographs every screen on made-up data. The `ui` workflow runs it on a GitHub Mac, so a change can be looked at without having one.
+
+### Files shared with older versions
+
+v1 was written in Go and Swift. v2 reads and writes the same files in the same formats: JSON in `~/.dial`, the token index and server caches (Go's `gob` encoding, `tokens/gob.rs`), and the app's `UserDefaults`. Going back to v1.2.3 works. A v2 `dial` also talks to servers that still run v1, and the other way around.
+
 ## Auth Health & Single-Refresher Rules
 
 Claude and OpenAI rotate single-use refresh tokens. Dial enforces:
 
 1. **Single source of truth.** `~/.dial/profiles/<provider>/<id>/` stores each account. Live locations hold only a copy of the active account, folded back before every switch.
 2. **Global lock + busy checks.** Every refresh holds `~/.dial/.lock`, re-syncs the live store, and skips if an interactive CLI, `dial run`, or side-by-side desktop instance holds the account.
-3. **Exact CAS write-back.** Before refreshing, `beforeRefresh` is captured. After saving the new token to the vault, the live store (and idle run dir) is updated whenever its refresh token equals `beforeRefresh` — never relying on `identifyClaude` against a just-replaced token.
+3. **Exact CAS write-back.** The old refresh token is remembered before a refresh. After the new one is saved to the vault, the live store (and an idle run dir) is updated only if it still holds the old one. dial never tries to identify the account by a token that was just replaced.
 4. **Structured auth verdicts (`AuthState`).**
    - `ok`: verified valid.
    - `expired`: OAuth token endpoint returned a terminal rejection (`invalid_grant`, `refresh_token_expired`, `refresh_token_reused`, etc.) for the current `token_fp`.
@@ -57,14 +71,14 @@ Matches `agy` 1.5.30+ and Antigravity 2.6+:
 
 ## Token Accounting (v1.2)
 
-`internal/tokens` turns the apps' own logs into one deduplicated record per model call.
+`crates/dial/src/tokens` turns the apps' own logs into one deduplicated record per model call.
 
-- **Parsers.** Claude Code JSONL (`message.usage`, keyed by message and request id so a reply logged in several lines or files counts once; subagent files inherit their parent session); Codex rollouts (`token_usage_record` events when present, otherwise the deltas of cumulative `token_count` totals, with resets as new baselines; `.zst` files via `klauspost/compress`); Antigravity's per-conversation SQLite (protobuf steps, usage in field 9); Gemini CLI chat JSON.
+- **Parsers.** Claude Code JSONL (`message.usage`, keyed by message and request id so a reply logged in several lines or files counts once; subagent files inherit their parent session); Codex rollouts (`token_usage_record` events when present, otherwise the deltas of cumulative `token_count` totals, with resets as new baselines; `.zst` files via `zstd`); Antigravity's per-conversation SQLite (protobuf steps, usage in field 9); Gemini CLI chat JSON.
 - **Index.** `~/.dial/tokens/index.gob` holds every parsed file with its size, mtime and records. A refresh re-reads only changed files, and records from files the apps have deleted stay, which is how history survives log rotation. A full rebuild (`dial tokens sync --full`) re-parses everything.
 - **Attribution.** An account comes from the log when it names one (Claude Desktop's bridge-session lines, Codex's `creator_account_id` session metadata); otherwise from `timeline.jsonl`, which dial appends on every switch; otherwise it is *unattributed*, which the user can assign.
 - **Servers.** `dial remote-agent tokens` on the server returns only files changed since the client's last pull; the client keeps one cache per server (`~/.dial/tokens/remotes/<name>.gob`), and records with the same dedupe key as a local one count once.
-- **Pricing.** `pricing.go` lists public prices per million tokens for input, 5-minute and 1-hour cache writes, cache reads and output, including long-context tiers, fast mode and dated price changes. Models without a public price count in tokens but not in cost.
+- **Pricing.** `price_table.rs` lists public prices per million tokens for input, 5-minute and 1-hour cache writes, cache reads and output, including long-context tiers, fast mode and dated price changes. Models without a public price count in tokens but not in cost.
 - **Official data.** Admin API usage and cost reports are fetched in 31-day windows back to the organization's first day, then incrementally. Keys live in the Keychain (`dial-tokens-<provider>-admin`), are checked before being stored, and reach dial only through stdin.
-- **Tracking.** The app schedules `dial tokens sync --background` with `NSBackgroundActivityScheduler` (about every 30 minutes, background QoS, so macOS defers it on low battery, thermal pressure or heavy use) and catches up a minute after launch when the last check is older. It skips a run when a sync happened in the last 10 minutes. `--background` parses with two threads and calls provider APIs at most hourly. `dial keepalive` (the app's 3-hourly timer, the servers' cron) also refreshes the local index. The dashboard's 20-second live refresh runs only while its window is visible (`NSWindow.occlusionState`), refreshes with `Lazy`, which writes the index at most every 5 minutes because the next pass re-reads only appended lines, and the app frees the decoded dashboard 3 minutes after the page closes. A failed exchange-rate download backs off for an hour.
+- **Tracking.** The app schedules `dial tokens sync --background` with `NSBackgroundActivityScheduler` (about every 30 minutes, background QoS, so macOS defers it on low battery, thermal pressure or heavy use) and catches up a minute after launch when the last check is older. It skips a run when a sync happened in the last 10 minutes. `--background` parses with two threads and calls provider APIs at most hourly. `dial keepalive` (the app's 3-hourly timer, the servers' cron) also refreshes the local index. The dashboard's 20-second live refresh runs only while its window is visible (`NSWindow.occlusionState`), refreshes with `lazy`, which writes the index at most every 5 minutes because the next pass re-reads only appended lines, and the app frees the decoded dashboard 3 minutes after the page closes. A failed exchange-rate download backs off for an hour.
 - **Dashboard.** `dial tokens --json` returns dimension tables plus compact fact rows (day × provider × app × machine × account × model × project) and hour rows, so the app filters and groups locally without calling dial again.
 

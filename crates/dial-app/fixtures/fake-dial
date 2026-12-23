@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Stands in for the dial CLI so the app can be tried and photographed with
+made-up accounts: same replies every run, nothing real is read or changed."""
+import json
+import math
+import os
+import random
+import sys
+import time
+from datetime import date, datetime, timedelta, timezone
+
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def at(**delta):
+    return (NOW + timedelta(**delta)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def window(key, label, used, **resets):
+    return {"key": key, "label": label, "used_percent": used, "resets_at": at(**resets)}
+
+
+def profile(provider, pid, label, windows=None, **more):
+    p = {
+        "id": pid, "key": f"{provider}-{pid}", "label": label, "active": False,
+        "logged_in": True, "auth_state": "ok",
+    }
+    if windows is not None:
+        p["usage"] = {
+            "provider": provider, "profile_id": pid, "windows": windows,
+            "extra": more.pop("extra", []), "fetched_at": at(minutes=-2),
+        }
+    p.update(more)
+    return p
+
+
+def status():
+    claude = [
+        profile("claude", "studio", "studio@example.com", [
+            window("5h", "5h session", 38.4, hours=2, minutes=12),
+            window("week", "Weekly", 61, days=4, hours=3),
+            window("opus", "Weekly · Opus", 22, days=4, hours=3),
+        ], active=True, email="studio@example.com", plan="team · max 5x", color="blue",
+            pinned=True, desktop="main", desktop_running=True,
+            extra=[{"label": "Extra usage", "value": "$12.40 of $50"}]),
+        profile("claude", "side", "Side projects", [
+            window("5h", "5h session", 78, minutes=48),
+            window("week", "Weekly", 93, days=1, hours=6),
+        ], email="side@example.com", plan="pro", color="orange", desktop="window", desktop_running=False),
+        profile("claude", "lab", "lab@example.com", [
+            window("5h", "5h session", 4, hours=4, minutes=40),
+            window("week", "Weekly", 12, days=6),
+        ], email="lab@example.com", plan="max 20x", cooldown_until=at(hours=3, minutes=5)),
+        profile("claude", "old", "old@example.com", None, email="old@example.com", plan="pro",
+                auth_state="expired", expired_since=at(days=-2), prune_at=at(days=3, hours=2)),
+    ]
+    codex = [
+        profile("codex", "main", "main@example.com", [
+            window("5h", "5h session", 12, hours=3, minutes=20),
+            window("week", "Weekly", 47, days=5),
+        ], active=True, email="main@example.com", plan="plus"),
+        profile("codex", "team", "Team", [
+            window("5h", "5h session", 0, hours=5),
+            window("week", "Weekly", 3, days=6, hours=20),
+        ], email="team@example.com", plan="team"),
+    ]
+    antigravity = [
+        profile("antigravity", "ag", "ag@example.com", [
+            window("g5", "Gemini · 5h", 55, hours=1, minutes=10),
+            window("gw", "Gemini · Weekly", 30, days=3),
+            window("c5", "Claude/GPT · 5h", 91, minutes=25),
+        ], active=True, email="ag@example.com", plan="google ai pro"),
+    ]
+
+    if os.environ.get("DIAL_ALL_TAGS"):
+        for p, color in zip(claude + codex + antigravity, "yellow green teal purple pink red blue".split()):
+            p["color"] = color
+
+    def provider(name, title, active, profiles, **more):
+        return {
+            "provider": name, "display_name": title, "active": active, "live_state": "active",
+            "cli_installed": True, "running_clis": 0, "profiles": profiles, **more,
+        }
+
+    def desk(installed=True, running=True):
+        return {"installed": installed, "running": running}
+
+    def sync(ok=True, **more):
+        return {"remote": "vps", "at": at(minutes=-9), "ok": ok, **more}
+
+    return {
+        "version": "9.9.9", "host": "studio", "generated_at": at(minutes=-2), "prune_expired_days": 5,
+        "config": {
+            "switch_desktop": True, "restart_apps": True, "auto_reload_antigravity": False,
+            "claude_click_action": "cli_and_focus", "usage_ttl_seconds": 180, "refresh_inactive": True,
+            "keepalive_hours": 3, "prune_expired_days": 5, "preferred_terminal": "Terminal",
+            "auto_import_external": True,
+        },
+        "providers": [
+            provider("claude", "Claude", "studio", claude),
+            provider("codex", "Codex", "main", codex),
+            provider("antigravity", "Antigravity", "ag", antigravity, pending_reload=True),
+        ],
+        "desktop": {"claude": desk(), "codex": desk(running=False), "antigravity": desk()},
+        "remotes": [
+            {"name": "vps", "ssh": "deploy@vps.example.com", "auto": True, "sync": {"claude": sync(), "codex": sync()}},
+            {"name": "gpu-box", "ssh": "gpu-box", "auto": True,
+             "sync": {"claude": sync(False, missing=True, message="studio is not on gpu-box")}},
+        ],
+        "events": [
+            {"at": at(minutes=-4), "kind": "switch", "provider": "claude", "ok": True, "message": "Switched Claude to studio@example.com"},
+            {"at": at(minutes=-31), "kind": "refresh", "ok": True, "message": "Refreshed 3 logins"},
+            {"at": at(hours=-2), "kind": "remote", "ok": False, "message": "gpu-box: studio@example.com is not set up there yet"},
+            {"at": at(hours=-7), "kind": "login", "ok": True, "message": "Added Team to Codex"},
+            {"at": at(days=-1), "kind": "prune", "ok": True, "message": "Removed trial@example.com after 5 days expired"},
+            {"at": at(days=-2), "kind": "reload", "ok": True, "message": "Reloaded Antigravity"},
+        ],
+    }
+
+
+def remote_status():
+    def rp(provider, pid, label, **more):
+        return {"provider": provider, "id": pid, "key": f"{provider}-{pid}", "label": label,
+                "active": False, "logged_in": True, "auth_state": "ok", **more}
+
+    return [
+        {"name": "vps", "ssh": "deploy@vps.example.com", "auto": True, "reachable": True, "info": {
+            "version": "9.9.9", "host": "vps", "profiles": [
+                rp("claude", "studio", "studio@example.com", active=True),
+                rp("claude", "side", "Side projects"),
+                rp("claude", "lab", "lab@example.com", auth_state="expired"),
+                rp("codex", "main", "main@example.com", active=True),
+                rp("codex", "legacy", "legacy@example.com"),
+            ]}},
+        {"name": "gpu-box", "ssh": "gpu-box", "auto": True, "reachable": False,
+         "error": "dial is not installed on gpu-box"},
+    ]
+
+
+def doctor():
+    return {"version": "9.9.9", "home": "/Users/you/.dial", "checks": [
+        {"ok": True, "label": "Claude Code", "detail": "2.1.0", "group": "cli"},
+        {"ok": False, "label": "Codex CLI", "detail": "Not found in PATH. Install it to switch Codex accounts.", "group": "cli"},
+    ]}
+
+
+def tokens():
+    rnd = random.Random(7)
+    today = date.today()
+    days = 300
+    first = today - timedelta(days=days - 1)
+    platforms = [{"id": "claude", "name": "Claude"}, {"id": "codex", "name": "Codex"}, {"id": "antigravity", "name": "Antigravity"}]
+    apps = [{"id": "claude-code", "name": "Claude Code", "platform": "claude"},
+            {"id": "claude-desktop", "name": "Claude Desktop", "platform": "claude"},
+            {"id": "codex-cli", "name": "Codex CLI", "platform": "codex"},
+            {"id": "antigravity", "name": "Antigravity", "platform": "antigravity"}]
+    machines = [{"id": "local", "name": "studio", "remote": False}, {"id": "vps", "name": "vps", "remote": True}]
+    accounts = [
+        {"id": "claude:studio", "platform": "claude", "label": "studio@example.com", "plan": "max 5x", "known": True},
+        {"id": "claude:side", "platform": "claude", "label": "Side projects", "alias": "side@example.com", "plan": "pro", "known": True},
+        {"id": "codex:main", "platform": "codex", "label": "main@example.com", "plan": "plus", "known": True},
+        {"id": "unknown:antigravity", "platform": "antigravity", "label": "Unknown account", "known": False, "unattributed": True},
+    ]
+    models = [
+        {"id": "opus", "name": "Big Model", "vendor": "anthropic", "priced": True, "input_price": 5, "output_price": 25, "cache_read_price": 0.5, "cache_write_price": 6.25},
+        {"id": "sonnet", "name": "Medium Model", "vendor": "anthropic", "priced": True, "input_price": 3, "output_price": 15, "cache_read_price": 0.3, "cache_write_price": 3.75},
+        {"id": "codex", "name": "Code Model", "vendor": "openai", "priced": True, "input_price": 1.25, "output_price": 10, "cache_read_price": 0.125, "cache_write_price": 1.25},
+        {"id": "gem", "name": "Preview Model", "vendor": "google", "priced": False},
+    ]
+    projects = [{"id": "p0", "name": ""}, {"id": "p1", "name": "website", "paths": ["/srv/website"]},
+                {"id": "p2", "name": "api", "paths": ["/srv/api"]}, {"id": "p3", "name": "notes", "paths": ["/srv/notes"]}]
+    lanes = [  # platform, app, machine, account, model, project, weight
+        (0, 0, 0, 0, 0, 1, 1.0), (0, 0, 1, 0, 1, 2, 0.5), (0, 1, 0, 1, 1, 3, 0.35),
+        (1, 2, 0, 2, 2, 2, 0.6), (2, 3, 0, 3, 3, 0, 0.12),
+    ]
+    facts, hours = [], []
+    for d in range(days):
+        day = first + timedelta(days=d)
+        level = (0.3 if day.weekday() >= 5 else 1.0) * (0.25 + d / days) * (0.6 + 0.4 * math.sin(d / 9))
+        for pl, ap, ma, ac, mo, pr, w in lanes:
+            if rnd.random() < 0.18:
+                continue
+            base = level * w * rnd.uniform(0.4, 1.6) * 1e6
+            inp, cw, cr, out = int(base * 0.5), int(base * 1.4), int(base * 22), int(base * 0.35)
+            m = models[mo]
+            cost = 0
+            if m["priced"]:
+                cost = int(inp * m["input_price"] + cw * m["cache_write_price"] + cr * m["cache_read_price"] + out * m["output_price"])
+            req = max(int(base / 9000), 1)
+            facts.append([d, pl, ap, ma, ac, mo, pr, 0, req, inp, cw, cr, out, out // 5, cost])
+            total = inp + cw + cr + out
+            spread = [max(0.0, math.sin((h - 7) / 15 * math.pi)) * rnd.uniform(0.3, 1.2) if 7 <= h <= 22 else 0 for h in range(24)]
+            s = sum(spread)
+            for h, x in enumerate(spread):
+                if x > 0:
+                    hours.append([d, h, pl, ap, ma, ac, int(total * x / s), int(cost * x / s), max(int(req * x / s), 1)])
+    end = int(datetime.now().timestamp())
+    names = ["Rework the checkout page", "Find the slow query in reports", "Write the release notes", "", "Move images to the new bucket",
+             "Fix the flaky upload test", "Plan the data model for invoices", "Tidy up the sidebar styles", "Port the importer"]
+    sessions = []
+    for i, t in enumerate(names):
+        tok = int(9.4e7 / (i + 1))
+        sessions.append({
+            "id": f"s{i}", "platform": i % 2, "app": (0, 2)[i % 2], "machine": i % 2, "account": (0, 2)[i % 2],
+            "project": 1 + i % 3, "model": (0, 2)[i % 2], "title": t, "start": end - 86400 * i - 5400, "end": end - 86400 * i,
+            "requests": 420 - 31 * i, "tokens": tok, "input": tok // 50, "cache_write": tok // 20, "cache_read": tok * 9 // 10,
+            "output": tok // 40, "cost_micros": tok * 2 // 3,
+        })
+
+    def win(t):
+        return {"tokens": t, "cost_micros": int(t * 0.7), "requests": max(t // 90000, 1)}
+
+    total = {k: sum(f[c] for f in facts) for k, c in (("in", 9), ("cw", 10), ("cr", 11), ("out", 12), ("cost", 14), ("req", 8))}
+    per_minute = [int(max(0, math.sin(m / 7) * 4e5 + rnd.uniform(-1e5, 2e5))) for m in range(60)]
+    return {
+        "timezone": "UTC", "currency": "USD", "usd_per_eur": 1.1, "today": today.isoformat(), "first_day": first.isoformat(),
+        "days": days, "platforms": platforms, "apps": apps, "machines": machines, "accounts": accounts, "models": models,
+        "projects": projects, "facts": facts, "hours": hours, "sessions": sessions,
+        "recent": {"last_hour": win(8_420_000), "last_5h": win(31_900_000), "last_24h": win(88_000_000), "per_minute": per_minute},
+        "totals": {"tokens": total["in"] + total["cw"] + total["cr"] + total["out"], "cost_micros": total["cost"],
+                   "requests": total["req"], "sessions": 412, "active_days": days - 9, "unpriced_tokens": 0, "estimated_tokens": 0},
+        "subscriptions": [
+            {"account": 0, "name": "Claude Max 5x", "price": 100, "currency": "USD", "since": first.isoformat(), "default": True},
+            {"account": 2, "name": "ChatGPT Plus", "price": 20, "currency": "USD", "since": first.isoformat()},
+        ],
+        "official": {
+            "anthropic": {"provider": "anthropic", "connected": False},
+            "openai": {"provider": "openai", "connected": True, "org": "Example Org", "first_day": first.isoformat(),
+                       "last_day": today.isoformat(), "cost_usd": 214.6, "synced_at": at(minutes=-12)},
+            "imports": [{"id": "i1", "file": "spend-report.csv", "from": first.isoformat(), "to": today.isoformat(),
+                         "totals": {"input": 52_000_000, "output": 1_900_000, "net_usd": 318.25}}],
+        },
+        "sources": [
+            {"id": "claude-code", "name": "Claude Code", "machine": "local", "files": 812, "kept_deleted": 40, "errors": 0,
+             "records": 30120, "tokens": 2_900_000_000, "bytes": 1, "first": first.isoformat(), "last": today.isoformat()},
+            {"id": "codex-cli", "name": "Codex CLI", "machine": "local", "files": 204, "kept_deleted": 0, "errors": 1,
+             "records": 9120, "tokens": 910_000_000, "bytes": 1, "first": first.isoformat(), "last": today.isoformat()},
+        ],
+        "remotes": [
+            {"name": "vps", "ssh": "deploy@vps.example.com", "synced_at": at(minutes=-12), "ok": True, "files": 88, "records": 4021},
+            {"name": "gpu-box", "ssh": "gpu-box", "ok": False, "message": "dial on gpu-box is too old", "files": 0, "records": 0},
+        ],
+    }
+
+
+def token_settings():
+    def plan(name, price):
+        return {"name": name, "price": price, "currency": "USD"}
+
+    return {
+        "currency": "USD", "skip_remotes": False, "connections": {"openai": True}, "accounts": {},
+        "catalog": [plan("Claude Pro", 20), plan("Claude Max 5x", 100), plan("Claude Max 20x", 200),
+                    plan("ChatGPT Plus", 20), plan("ChatGPT Pro", 200), plan("Google AI Pro", 19.99)],
+    }
+
+
+def stream(args):
+    def say(**ev):
+        print(json.dumps(ev), flush=True)
+
+    if args[:2] == ["tokens", "sync"]:
+        say(event="done", ok=True)
+        return
+    say(event="status", message="Waiting for you to sign in…")
+    say(event="url", url="https://example.com/sign-in?code=true")
+    if "--device" in args or args[0] == "remote":
+        say(event="code", code="WXYZ-1234")
+    say(event="log", text="Opening your browser")
+    say(event="log", text="Listening for the sign-in reply")
+    say(event="prompt", text="Paste the code from your browser")
+    reply = sys.stdin.readline().strip()
+    say(event="log", text=f"Got {len(reply)} characters")
+    time.sleep(0.3)
+    say(event="done", ok=reply == "ok", message="Added", **({} if reply == "ok" else {"error": "That code didn't work."}))
+
+
+def main():
+    args = sys.argv[1:]
+    if "--stream-json" in args:
+        return stream(args)
+    head = " ".join(a for a in args if not a.startswith("--"))
+    replies = {
+        "status": status, "remote status": remote_status, "remote discover": lambda: [{"alias": "vps"}, {"alias": "backup"}, {"alias": "build"}],
+        "doctor": doctor, "tokens": tokens, "tokens settings": token_settings, "follow": lambda: {"ok": True},
+        "keepalive": lambda: {"refreshed": [], "pruned": []}, "import": list, "prune": lambda: {"pruned": []},
+    }
+    if head in replies:
+        return print(json.dumps(replies[head]()))
+    if args and args[0] in ("use", "best"):
+        return print(json.dumps({"ok": True, "provider": "claude", "profile": "side", "label": "Side projects", "cli": "ok", "desktop": "ok"}))
+    if args[:2] == ["desktop", "where"]:
+        return print(json.dumps({"kind": "main", "running": False}))
+    print(json.dumps({"ok": True}))
+
+
+main()

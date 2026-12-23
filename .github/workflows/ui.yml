@@ -1,0 +1,37 @@
+# Photographs the macOS app on made-up data, to look at a change without a Mac.
+# The pictures are the run's artifacts.
+name: ui
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ui.yml, crates/dial-app/**]
+  pull_request:
+    paths: [.github/workflows/ui.yml, crates/dial-app/**]
+  workflow_dispatch:
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ui-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo build --release -p dial-app
+      - run: crates/dial-app/fixtures/retina.sh shots
+      - run: crates/dial-app/fixtures/shoot.sh target/release/dial-app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
