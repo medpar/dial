@@ -1,0 +1,47 @@
+name: upgrade
+on:
+  push:
+    branches: [claude/ecstatic-pascal-xxymjm]
+    paths: [.github/workflows/upgrade.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: new, run-id: 51457248343, github-token: "${{ github.token }}" }
+      - run: |
+          uname -m; ls -l new; (cd new && shasum -a 256 -c SHA256SUMS)
+          export PATH="$HOME/.local/bin:$PATH"
+          state() {
+            sleep 8
+            pid=$(pgrep -f "Dial.app/Contents/MacOS/Dial") || { echo "NOT RUNNING"; return 1; }
+            ps -o pid,rss,etime,command -p $pid
+            echo "one process: $(echo "$pid" | wc -l)"
+            dial version; which dial; readlink "$(which dial)"
+            plutil -p /Applications/Dial.app/Contents/Info.plist | grep -i version
+            dial status --json | head -c 300; echo
+          }
+          mkdir shots
+          echo "== v1.2.3"; if [ "$(uname -m)" = arm64 ]; then DIAL_VERSION=1.2.3 bash scripts/install.sh; state; fi
+          defaults write io.github.medpar.dial upgradeProbe kept
+          echo "== new over it"; DIAL_FROM=new bash scripts/install.sh; state
+          [ "$(defaults read io.github.medpar.dial upgradeProbe)" = kept ]
+          file /Applications/Dial.app/Contents/MacOS/Dial
+          vmmap $(pgrep -f "Dial.app/Contents/MacOS/Dial") 2>/dev/null | grep -i "code type" || true
+          pid=$(pgrep -f "Dial.app/Contents/MacOS/Dial"); kill $pid; sleep 2
+          DIAL_OPEN_MANAGER=1 /Applications/Dial.app/Contents/MacOS/Dial & sleep 6
+          screencapture -x shots/window.png; kill %%; sleep 1
+          DIAL_OPEN_ON_LAUNCH=1 /Applications/Dial.app/Contents/MacOS/Dial & sleep 6
+          screencapture -x shots/popover.png; kill %%
+          echo "== new again"; DIAL_FROM=new bash scripts/install.sh; state
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i dial && { echo CRASHED; exit 1; } || echo "no crash reports"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.os }}", path: shots }
