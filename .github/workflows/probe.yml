@@ -1,0 +1,38 @@
+name: probe
+on:
+  push:
+    branches: [claude/ecstatic-pascal-xxymjm]
+    paths: [.github/workflows/probe.yml]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: none
+          restore-keys: ui-${{ matrix.os }}-
+      - run: cargo build --release -p dial-app
+      - run: |
+          curl -fsSL https://github.com/medpar/dial/releases/download/v1.2.3/Dial-macos.zip -o $RUNNER_TEMP/z.zip
+          ditto -xk $RUNNER_TEMP/z.zip $RUNNER_TEMP/z && cp $(find $RUNNER_TEMP/z -path '*MacOS/Dial') $RUNNER_TEMP/Dial
+      - run: crates/dial-app/fixtures/retina.sh shots
+      - run: |
+          for mode in light dark; do
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $([ $mode = dark ] && echo true || echo false)"
+            sleep 2; mkdir -p shots/$mode; [ -x target/release/probe ] && target/release/probe shots/$mode || true
+          done
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 2
+          crates/dial-app/fixtures/roll.sh $RUNNER_TEMP/Dial shots/old
+          crates/dial-app/fixtures/roll.sh target/release/dial-app shots/new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.os }}", path: shots }
