@@ -9,7 +9,6 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod probe {
-    use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
@@ -17,7 +16,6 @@ mod probe {
     use objc2_foundation::*;
     use std::cell::RefCell;
     use std::process::Command;
-    use std::ptr::NonNull;
     use std::time::Duration;
 
     const IDS: [&str; 9] = [
@@ -33,22 +31,6 @@ mod probe {
     ];
     fn s(t: &str) -> Retained<NSString> {
         NSString::from_str(t)
-    }
-    fn ink() -> Retained<NSColor> {
-        let b = RcBlock::new(|a: NonNull<NSAppearance>| {
-            let names = NSArray::from_slice(&[unsafe { NSAppearanceNameAqua }, unsafe {
-                NSAppearanceNameDarkAqua
-            }]);
-            let best = unsafe { a.as_ref() }.bestMatchFromAppearancesWithNames(&names);
-            let dark = best.is_some_and(|n| &*n == unsafe { NSAppearanceNameDarkAqua });
-            let c = if dark {
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.5)
-            } else {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 0.549)
-            };
-            NonNull::new(Retained::autorelease_return(c)).unwrap()
-        });
-        unsafe { NSColor::colorWithName_dynamicProvider(None, &b) }
     }
     fn plus() -> Retained<NSImage> {
         NSImage::imageWithSystemSymbolName_accessibilityDescription(&s("plus"), None).unwrap()
@@ -110,11 +92,6 @@ mod probe {
         };
         b.setBezelStyle(NSBezelStyle::Toolbar);
         b.setImagePosition(NSCellImagePosition::ImageOnly);
-        match id {
-            "2" | "5" | "7" => b.setContentTintColor(Some(&ink())),
-            "3" | "8" => b.setContentTintColor(Some(&NSColor::secondaryLabelColor())),
-            _ => {}
-        }
         let v = NSView::new(mtm);
         v.widthAnchor()
             .constraintEqualToConstant(48.0)
@@ -127,6 +104,18 @@ mod probe {
             NSSize::new(58.0, 40.0),
         ));
         v.addSubview(&b);
+        let names = NSArray::from_slice(&[unsafe { NSAppearanceNameAqua }, unsafe {
+            NSAppearanceNameDarkAqua
+        }]);
+        let now = NSApplication::sharedApplication(mtm).effectiveAppearance();
+        let plain = now
+            .bestMatchFromAppearancesWithNames(&names)
+            .and_then(|n| NSAppearance::appearanceNamed(&n));
+        match id {
+            "1" | "4" | "6" => b.setAppearance(plain.as_deref()),
+            "2" | "5" | "7" => v.setAppearance(plain.as_deref()),
+            _ => {}
+        }
         i.setView(Some(&v));
         i
     }
