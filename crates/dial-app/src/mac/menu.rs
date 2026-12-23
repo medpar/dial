@@ -76,6 +76,9 @@ define_class!(
             if let Some(items) = items {
                 fill(menu, items(), self.mtm());
             }
+            if top == Top::Title && paint::since_26() {
+                mark(menu);
+            }
         }
     }
 );
@@ -111,18 +114,26 @@ impl Filler {
     }
 }
 
-fn entry(title: &str, action: Option<Action>, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    let it = NSMenuItem::new(mtm);
-    // Marked as English, like SwiftUI's. macOS 26 makes such menus a bit wider.
+/// Marks the titles as English, as SwiftUI does in the toolbar. macOS 26 makes
+/// such a menu a bit wider.
+fn mark(menu: &NSMenu) {
     let english = NSString::from_str("en");
     let marks = NSDictionary::from_slices(
         &[unsafe { NSLanguageIdentifierAttributeName }],
         &[&*english as &AnyObject],
     );
-    let title = NSString::from_str(title);
-    it.setTitle(&title);
-    let title = unsafe { NSAttributedString::new_with_attributes(&title, &marks) };
-    it.setAttributedTitle(Some(&title));
+    for it in menu.itemArray().iter() {
+        let title = it.title();
+        if !title.is_empty() {
+            let title = unsafe { NSAttributedString::new_with_attributes(&title, &marks) };
+            it.setAttributedTitle(Some(&title));
+        }
+    }
+}
+
+fn entry(title: &str, action: Option<Action>, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let it = NSMenuItem::new(mtm);
+    it.setTitle(&NSString::from_str(title));
     if let Some(action) = action {
         let target = Target::new(mtm);
         target.set(move |_| action());
