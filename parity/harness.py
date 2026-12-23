@@ -209,7 +209,8 @@ def run_side(binary, setup_dir, steps, handler, opts):
         MOCK.log = []
         e = env(HOME); e.update(opts.get("env", {})); e.update(kw.get("env", {}))
         t0 = time.time()
-        r = subprocess.run([h.p("bin/dial")] + list(args), env={k: v for k, v in e.items() if v is not None}, input=kw.get("stdin", "").encode(), capture_output=True, cwd=HOME, timeout=120)
+        try: r = subprocess.run([h.p("bin/dial")] + list(args), env={k: v for k, v in e.items() if v is not None}, input=kw.get("stdin", "").encode(), capture_output=True, cwd=HOME, timeout=90)
+        except subprocess.TimeoutExpired as x: r = subprocess.CompletedProcess(args, "timed out", x.stdout or b"", x.stderr or b"")
         took = time.time() - t0
         n = lambda b: normalise(b.decode(errors="replace"), start, lineages)
         reqs = [f"{m} {u} {json.dumps(hd, sort_keys=True)}\n{b}" for m, u, hd, b in MOCK.log]

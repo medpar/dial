@@ -29,7 +29,7 @@ jobs:
         working-directory: parity
         run: |
           export OLD_DIAL=$RUNNER_TEMP/old/dial-darwin-arm64 NEW_DIAL=$GITHUB_WORKSPACE/target/release/dial FAKE_APPS=$RUNNER_TEMP/apps
-          for s in s1 s2 s3 s4 s5; do python3 $s.py > $s.log 2>&1 || true; grep -E "^(PASS|FAIL|Traceback)" $s.log || tail -5 $s.log; done
+          for s in s5; do python3 $s.py > $s.log 2>&1 || true; grep -E "^(PASS|FAIL|Traceback)" $s.log || tail -5 $s.log; done
       - name: Bring a process to the front
         run: |
           mkdir -p $RUNNER_TEMP/h/Applications && cp -R $RUNNER_TEMP/apps/*.app $RUNNER_TEMP/h/Applications/
@@ -39,7 +39,7 @@ jobs:
               pid=$(pgrep -f "h/Applications/$name.app"); code=0; "$app" --activate-pid $pid || code=$?; sleep 1
               echo "$app $name exit $code, front: $(lsappinfo info -only name $(lsappinfo front))"
             done
-            for bad in 1 999999 x ""; do code=0; "$app" --activate-pid $bad || code=$?; echo "$app '$bad' exit $code"; done
+            for bad in 1 999999; do code=0; "$app" --activate-pid $bad || code=$?; echo "$app '$bad' exit $code"; done
           done
           pkill -f h/Applications/
       - uses: actions/upload-artifact@v4

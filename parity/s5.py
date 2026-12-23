@@ -30,6 +30,7 @@ def setup(h):
     shutil.rmtree(h.p(".claude"), ignore_errors=True)
     os.remove(h.p(".codex/auth.json")); shutil.rmtree(h.p(".gemini"))
     h.script("bin/ps", '/bin/ps "$@" | grep "$HOME/Applications/" | grep -v grep; exit 0')
+    h.script("bin/mdfind", "exit 0")  # Spotlight finds the stand-ins sooner or later
     h.write("Library/Application Support/Claude/claude_desktop_config.json", {"mcpServers": {"x": {}}})
     desktop(MAIN, "acc-A")(h)
 
