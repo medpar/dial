@@ -2,11 +2,13 @@
 //! bounded activity log) under ~/.dial.
 
 use crate::gojson::is_false;
-use crate::{fsutil, paths, time::Time};
+use crate::{fsutil, lock::Lock, paths, time::Time};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -186,8 +188,12 @@ impl State {
     }
 }
 
-/// Loads, mutates and saves state in one step.
+/// Loads, mutates and saves state in one step. Remotes sync in parallel and
+/// several dials may run at once, so updates take turns.
 pub fn update(f: impl FnOnce(&mut State)) {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock();
+    let _lock = Lock::acquire(&paths::dial_home().join("state.lock"), Duration::from_secs(2));
     let mut s = State::load();
     f(&mut s);
     let _ = s.save();

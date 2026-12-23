@@ -130,7 +130,7 @@ struct RemoteStatus {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     providers: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    sync: BTreeMap<Provider, SyncResult>,
+    sync: BTreeMap<&'static str, SyncResult>,
 }
 
 pub fn usage_options(c: &Core, force: bool) -> UsageOptions {
@@ -285,7 +285,7 @@ fn build(c: &Core, refresh: bool, force: bool, only: Option<Provider>) -> Status
         providers: r.providers.clone(),
         sync: PROVIDERS
             .into_iter()
-            .filter_map(|p| Some((p, state.sync.get(&format!("{}:{p}", r.name))?.clone())))
+            .filter_map(|p| Some((p.as_str(), state.sync.get(&format!("{}:{p}", r.name))?.clone())))
             .collect(),
     });
     let remotes = remotes.collect();
@@ -409,9 +409,9 @@ fn tags(p: &ProfileStatus) -> String {
 }
 
 fn render_remote(r: &RemoteStatus) {
-    let parts: Vec<String> = r
-        .sync
-        .iter()
+    let parts: Vec<String> = PROVIDERS
+        .into_iter()
+        .filter_map(|prov| Some((prov, r.sync.get(prov.as_str())?)))
         .map(|(prov, res)| {
             if res.ok {
                 let ago = ui::dim(&format!(" {}", ui::ago(&res.at)));
