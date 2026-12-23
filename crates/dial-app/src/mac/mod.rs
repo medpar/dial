@@ -55,42 +55,7 @@ fn activate() {
     app().activateIgnoringOtherApps(true);
 }
 
-fn dump_layers(v: &NSView) {
-    if let Some(l) = v
-        .layer()
-        .filter(|l| l.shadowOpacity() > 0.0 || v.clipsToBounds())
-    {
-        eprintln!(
-            "layer {:?} {:?} clips {} masks {} opacity {} radius {} offset {:?} color {:?} path {} subs {} contents {}",
-            v.class().name(),
-            v.frame(),
-            v.clipsToBounds(),
-            l.masksToBounds(),
-            l.shadowOpacity(),
-            l.shadowRadius(),
-            l.shadowOffset(),
-            l.shadowColor(),
-            l.shadowPath().is_some(),
-            unsafe { l.sublayers() }.map_or(0, |s| s.count()),
-            unsafe { l.contents() }.is_some(),
-        );
-    }
-    for s in v.subviews().iter() {
-        dump_layers(&s);
-    }
-}
-
 pub fn run() {
-    if std::env::var_os("DIAL_DUMP").is_some() {
-        crate::rt::after(5.0, || {
-            for w in app().windows().iter() {
-                if let Some(v) = w.contentView() {
-                    eprintln!("layer window {:?}", v.class().name());
-                    dump_layers(&v);
-                }
-            }
-        });
-    }
     let args: Vec<String> = std::env::args().collect();
     let app = app();
     // Helper modes for the dial CLI and the installer; no window ever opens.

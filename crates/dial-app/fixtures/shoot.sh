@@ -57,9 +57,6 @@ code() { keys "key code $1"; }   # 125 down, 126 up, 36 return, 53 escape
 menu() { keys "tell (first process whose unix id is $pid) to $1"; }
 dark() { osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" 2>>"$out/keys.log"; sleep 2; }
 
-launch DIAL_OPEN_ON_LAUNCH=1 DIAL_DUMP=1; shot dump-popover 1; quit
-if [ -n "${ONLY_DUMP:-}" ]; then exit 0; fi
-
 for mode in light dark; do
   [ "$mode" = dark ] && dark true || dark false
 

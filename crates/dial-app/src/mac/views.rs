@@ -299,7 +299,6 @@ impl BoxView {
         let this = BoxView::alloc(mtm).set_ivars(BoxState::default());
         let v: Retained<BoxView> = unsafe { msg_send![super(this), init] };
         v.setWantsLayer(true);
-        v.setClipsToBounds(false);
         v.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
         v
     }
@@ -388,21 +387,11 @@ impl BoxView {
         let look = self.ivars().look.borrow();
         let Some(l) = self.layer() else { return };
         let radius = self.radius(look.radius);
-        let shaded = look.shadow.is_some() && std::env::var_os("DIAL_DUMP").is_some();
-        let say = |at: &str| {
-            if shaded {
-                eprintln!(
-                    "paint {at} clips {} masks {}",
-                    self.clipsToBounds(),
-                    l.masksToBounds()
-                );
-            }
-        };
-        say("start");
         l.setCornerRadius(radius);
-        say("radius");
+        // AppKit starts to clip once corners are round, which would cut the
+        // shadow off.
+        self.setClipsToBounds(radius > 0.0 && look.shadow.is_none());
         l.setCornerCurve(unsafe { kCACornerCurveContinuous });
-        say("curve");
         l.setBackgroundColor(look.fill.map(|c| paint::color(c).CGColor()).as_deref());
         match &look.border {
             Some(b) => {
@@ -411,13 +400,11 @@ impl BoxView {
             }
             None => l.setBorderWidth(0.0),
         }
-        say("border");
         match &look.shadow {
             Some(s) => {
                 l.setShadowColor(Some(&paint::color(s.color).CGColor()));
                 l.setShadowOpacity(1.0);
-                // SwiftUI's radius is twice Core Animation's.
-                l.setShadowRadius(s.radius / 2.0);
+                l.setShadowRadius(s.radius);
                 // The layer of a flipped view counts down as well.
                 l.setShadowOffset(CGSize::new(0.0, s.y));
                 if look.material {
@@ -430,11 +417,6 @@ impl BoxView {
         if let Some(b) = self.ivars().blur.borrow().as_ref().and_then(|b| b.layer()) {
             b.setCornerRadius(radius);
         }
-        say("shadow");
-        // Shadows lie outside.
-        self.setClipsToBounds(false);
-        l.setMasksToBounds(false);
-        say("end");
     }
 
     /// A material casts no shadow by itself. This one stays outside of it,
@@ -455,7 +437,7 @@ impl BoxView {
         shade.setShadowPath(Some(&shape.CGPath()));
         shade.setShadowColor(Some(&paint::color(s.color).CGColor()));
         shade.setShadowOpacity(1.0);
-        shade.setShadowRadius(s.radius / 2.0);
+        shade.setShadowRadius(s.radius);
         shade.setShadowOffset(CGSize::new(0.0, s.y));
         let far = 3.0 * s.radius + s.y;
         let around = NSBezierPath::bezierPathWithRect(NSRect::new(
